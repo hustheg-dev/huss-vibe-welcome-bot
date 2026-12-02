@@ -34,6 +34,8 @@ GEMINI_CLIENT = (
 )
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+AUDIO_MODEL = "gemini-3.8-flash-tts"
+VOICE_NAME = "Aoede"
 
 CHANNEL = "@Hussvibe01"
 CHANNEL_LINK = "https://t.me/Hussvibe01"
