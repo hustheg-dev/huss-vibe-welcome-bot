@@ -1,4 +1,3 @@
-
 import os
 from pathlib import Path
 from telegram import Update
@@ -29,6 +28,7 @@ async def welcome(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+     print("NEW MEMBER EVENT RECEIVED!")
     for member in update.message.new_chat_members:
         if member.is_bot:
             continue
