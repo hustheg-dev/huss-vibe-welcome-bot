@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 from telegram import Update
@@ -10,18 +11,34 @@ from telegram.ext import (
 
 TOKEN = os.environ.get("BOT_TOKEN")
 IMAGE = Path(__file__).resolve().parent / "file_0000000030b48243bb3498f60ee6c4eb.png"
+
 WELCOME = """
-👋 እንኳን ወደ HUSS VIBE Community በደህና መጡ! ❤️
+🎉 እንኳን ወደ HUSS VIBE COMMUNITY በደህና መጣህ!
 
-🌐 እዚህ ስለ Online Work፣ Digital Skills፣ AI Tools እና የኢንተርኔት የስራ እድሎች እንማራለን።
+👋 ሰላም {name}!
 
-🤝 እውቀትን እንለዋወጥ፣ እርስ በርስ እንረዳዳ።
+❓ ሥራ ፈልገህ አላገኘህም?
+❓ በኢንተርኔት ገቢ ማግኘት ትፈልጋለህ ግን ከየት እንደምትጀምር አታውቅም?
+❓ አዳዲስ እድሎችን ለማግኘት ፍላጎት አለህ ግን ትክክለኛ መመሪያ አጥተሃል?
 
-⚠️ ያልተረጋገጡ የገቢ ተስፋዎችን አንስጥ።
+አንተ ብቻህን አይደለህም!
 
-🚀 Learn • Share • Grow
+🚀 HUSS VIBE የተፈጠረው እንደ አንተ አዳዲስ እድሎችን ለሚፈልጉ ሰዎች መማሪያ፣ የሥራ መረጃና የልምድ መለዋወጫ ቦታ እንዲሆን ነው።
 
-Enjoy your stay!
+💡 እዚህ የምናደርገው፦
+✅ የመስመር ላይ የሥራ እድሎችን እንጋራለን።
+✅ እንዴት መጀመር እንደሚቻል እንማማራለን።
+✅ ችግሮችን እንወያያለን፣ መፍትሄዎችንም እንፈልጋለን።
+✅ እርስ በርስ እንረዳዳለን።
+
+⚠️ እውነቱን እንናገር!
+በውሸት የተረጋገጠ ገቢ ወይም ፈጣን ሀብት ብለን ቃል አንገባም። እዚህ የምንሰጠው እውነተኛ መረጃ፣ ትክክለኛ አቅጣጫና የመማር እድል ነው። እንማራለን፣ እንሞክራለን፣ በትጋትም እንሻሻላለን።
+
+🔥 እድልን መጠበቅ ብቻ አይበቃም፤ ለመጠቀም መዘጋጀትም ያስፈልጋል!
+
+❤️ ወደ ቤተሰባችን በደህና መጣህ!
+
+HUSS VIBE — Learn. Work. Grow.
 """
 
 
@@ -35,9 +52,8 @@ async def welcome(
         if member.is_bot:
             continue
 
-        message = WELCOME.replace(
-            "Welcome",
-            f"Welcome {member.first_name}"
+        message = WELCOME.format(
+            name=member.first_name or "Friend"
         )
 
         if IMAGE.exists():
@@ -48,7 +64,7 @@ async def welcome(
                 )
         else:
             await update.message.reply_text(message)
-            
+
 
 def main():
     if not TOKEN:
@@ -66,5 +82,7 @@ def main():
     print("HUSS VIBE Welcome Bot is running...")
     app.run_polling()
 
+
 if __name__ == "__main__":
     main()
+    
