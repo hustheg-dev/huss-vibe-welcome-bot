@@ -32,6 +32,13 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 GEMINI_CLIENT = (
     genai.Client(api_key=GEMINI_API_KEY)
     if GEMINI_API_KEY else None
+    TTS_CLIENT = (
+    genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options={"api_version": "v1beta"}
+    )
+    if GEMINI_API_KEY else None
+)
 )
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
