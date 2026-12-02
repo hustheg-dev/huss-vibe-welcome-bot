@@ -1,6 +1,10 @@
 
 import os
+import asyncio
 from pathlib import Path
+
+from google import genai
+from google.genai import types
 
 from telegram import (
     Update,
@@ -17,7 +21,16 @@ from telegram.ext import (
     filters
 )
 
+# ENVIRONMENT VARIABLES
 TOKEN = os.environ.get("BOT_TOKEN")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+
+GEMINI_CLIENT = (
+    genai.Client(api_key=GEMINI_API_KEY)
+    if GEMINI_API_KEY else None
+)
+
+GEMINI_MODEL = "gemini-2.5-flash"
 
 CHANNEL = "@Hussvibe01"
 CHANNEL_LINK = "https://t.me/Hussvibe01"
@@ -28,6 +41,7 @@ TELEGRAM_LINK = "https://t.me/Hussvibe"
 IMAGE = Path(__file__).resolve().parent / "file_0000000030b48243bb3498f60ee6c4eb.png"
 
 
+# CHAT PERMISSIONS
 def permissions(allowed):
     return ChatPermissions(
         can_send_messages=allowed,
@@ -43,6 +57,7 @@ def permissions(allowed):
     )
 
 
+# KEYBOARD
 def work_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📲 Tello አፕን ክፈት / ተመዝገብ", url=TELLO_LINK)],
@@ -164,6 +179,72 @@ async def verify_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+# GEMINI AI
+async def ask_gemini(question):
+    if not GEMINI_CLIENT:
+        return (
+            "⚠️ Gemini AI አሁን አልተገናኘም። "
+            "እባክዎ @Hussvibe ያግኙ።"
+        )
+
+    system_instruction = """
+You are HUSS VIBE Assistant, a helpful Telegram community assistant.
+
+Your main topics are:
+- Tello platform information
+- Registration guidance
+- Tasks and online work
+- Points and earnings explanations
+- Motivation and general questions
+- Helping HUSS VIBE community members
+
+LANGUAGE:
+Reply in the same language the user uses.
+You can communicate in Amharic and English.
+Use simple, friendly and understandable language.
+
+IMPORTANT RULES:
+1. Be respectful, helpful and encouraging.
+2. Never promise guaranteed income or profits.
+3. Never invent Tello payment rates, task availability,
+   withdrawal rules or platform policies.
+4. If you do not know a specific Tello detail,
+   tell the user to verify it inside the Tello app
+   or contact @Hussvibe.
+5. Never ask users to share passwords, API keys,
+   verification codes or private account information.
+6. Do not pretend to be a human.
+7. Keep answers reasonably short and clear.
+8. You may help with general questions too.
+9. Do not invent official Tello announcements.
+"""
+
+    try:
+        response = await GEMINI_CLIENT.aio.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=question,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.6,
+                max_output_tokens=600
+            )
+        )
+
+        answer = response.text
+
+        if answer and answer.strip():
+            return answer.strip()
+
+        return "ይቅርታ፣ መልስ ማግኘት አልቻልኩም። እንደገና ጠይቀኝ።"
+
+    except Exception as e:
+        print("Gemini API error:", e)
+        return (
+            "⚠️ አሁን መልስ ማግኘት ላይ ችግር ተፈጥሯል። "
+            "እባክዎ ቆይተው እንደገና ይሞክሩ።"
+        )
+
+
 # WORK INFORMATION AND QUESTION ANSWERS
 async def answer_work_questions(
     update: Update,
@@ -281,8 +362,10 @@ async def answer_work_questions(
             "ጥያቄህን በቀጥታ ላክልኝ።"
         )
 
+    # OTHER QUESTIONS GO TO GEMINI
     else:
-        return
+        await update.message.chat.send_action("typing")
+        answer = await ask_gemini(update.message.text)
 
     await update.message.reply_text(
         answer,
@@ -295,14 +378,20 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
         "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር "
-        "ወይም ገቢ ጥያቄ ጠይቀኝ።",
+        "ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
+        "🤖 አሁን Gemini AI የሚያግዘኝ ስለሆነ ሌሎች "
+        "አጠቃላይ ጥያቄዎችንም መጠየቅ ትችላለህ።",
         reply_markup=work_keyboard()
     )
 
 
+# MAIN
 def main():
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN is missing")
+
+    if not GEMINI_API_KEY:
+        print("WARNING: GEMINI_API_KEY is missing. Gemini AI is disabled.")
 
     app = Application.builder().token(TOKEN).build()
 
