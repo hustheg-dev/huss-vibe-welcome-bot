@@ -1,3 +1,4 @@
+
 import os
 import asyncio
 import base64
@@ -25,6 +26,7 @@ from telegram.ext import (
     filters
 )
 
+
 # ENVIRONMENT VARIABLES
 TOKEN = os.environ.get("BOT_TOKEN")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
@@ -32,18 +34,20 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 GEMINI_CLIENT = (
     genai.Client(api_key=GEMINI_API_KEY)
     if GEMINI_API_KEY else None
-    TTS_CLIENT = (
+)
+
+TTS_CLIENT = (
     genai.Client(
         api_key=GEMINI_API_KEY,
         http_options={"api_version": "v1beta"}
     )
     if GEMINI_API_KEY else None
 )
-)
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AUDIO_MODEL = "gemini-3.8-flash-tts"
 VOICE_NAME = "Aoede"
+
 
 CHANNEL = "@Hussvibe01"
 CHANNEL_LINK = "https://t.me/Hussvibe01"
@@ -73,13 +77,26 @@ def permissions(allowed):
 # KEYBOARD
 def work_keyboard():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📲 Tello አፕን ክፈት / ተመዝገብ", url=TELLO_LINK)],
-        [InlineKeyboardButton("💬 ከHUSS VIBE ጋር ተገናኝ", url=TELEGRAM_LINK)]
+        [
+            InlineKeyboardButton(
+                "📲 Tello አፕን ክፈት / ተመዝገብ",
+                url=TELLO_LINK
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "💬 ከHUSS VIBE ጋር ተገናኝ",
+                url=TELEGRAM_LINK
+            )
+        ]
     ])
 
 
 # NEW MEMBER WELCOME
-async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def welcome(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
     for member in update.message.new_chat_members:
         if member.is_bot:
             continue
@@ -97,8 +114,18 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
             continue
 
         keyboard = [
-            [InlineKeyboardButton("📢 JOIN HUSS VIBE CHANNEL", url=CHANNEL_LINK)],
-            [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{member.id}")]
+            [
+                InlineKeyboardButton(
+                    "📢 JOIN HUSS VIBE CHANNEL",
+                    url=CHANNEL_LINK
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "✅ I've Joined",
+                    callback_data=f"verify:{member.id}"
+                )
+            ]
         ]
 
         markup = InlineKeyboardMarkup(keyboard)
@@ -129,13 +156,19 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # CHANNEL MEMBERSHIP VERIFICATION
-async def verify_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def verify_member(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
     query = update.callback_query
 
     try:
         target_id = int(query.data.split(":")[1])
     except (ValueError, IndexError):
-        await query.answer("ማረጋገጫው ትክክል አይደለም።", show_alert=True)
+        await query.answer(
+            "ማረጋገጫው ትክክል አይደለም።",
+            show_alert=True
+        )
         return
 
     if query.from_user.id != target_id:
@@ -153,7 +186,11 @@ async def verify_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
             user_id=target_id
         )
 
-        joined = member.status in ("member", "administrator", "creator")
+        joined = member.status in (
+            "member",
+            "administrator",
+            "creator"
+        )
 
         if member.status == "restricted" and member.is_member:
             joined = True
@@ -248,7 +285,10 @@ IMPORTANT RULES:
         if answer and answer.strip():
             return answer.strip()
 
-        return "ይቅርታ፣ መልስ ማግኘት አልቻልኩም። እንደገና ጠይቀኝ።"
+        return (
+            "ይቅርታ፣ መልስ ማግኘት አልቻልኩም። "
+            "እንደገና ጠይቀኝ።"
+        )
 
     except Exception as e:
         print("Gemini API error:", e)
@@ -377,7 +417,11 @@ async def answer_work_questions(
 
     # OTHER QUESTIONS GO TO GEMINI
     else:
-        await update.message.chat.send_action("typing")
+        await context.bot.send_chat_action(
+            chat_id=update.effective_chat.id,
+            action="typing"
+        )
+
         answer = await ask_gemini(update.message.text)
 
     await update.message.reply_text(
@@ -386,8 +430,147 @@ async def answer_work_questions(
     )
 
 
+# VOICE MESSAGE HANDLER
+async def handle_voice(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    if not update.message or not update.message.voice:
+        return
+
+    if not GEMINI_CLIENT or not TTS_CLIENT:
+        await update.message.reply_text(
+            "⚠️ Gemini AI አሁን አልተገናኘም።"
+        )
+        return
+
+    await context.bot.send_chat_action(
+        chat_id=update.effective_chat.id,
+        action="record_voice"
+    )
+
+    try:
+        voice_file = await update.message.voice.get_file()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_path = os.path.join(temp_dir, "input.ogg")
+            output_path = os.path.join(temp_dir, "reply.wav")
+            telegram_voice_path = os.path.join(temp_dir, "reply.ogg")
+
+            # Download voice message from Telegram
+            await voice_file.download_to_drive(input_path)
+
+            with open(input_path, "rb") as audio_file:
+                audio_bytes = audio_file.read()
+
+            # Understand the user's voice message
+            audio_part = types.Part.from_bytes(
+                data=audio_bytes,
+                mime_type="audio/ogg"
+            )
+
+            response = await GEMINI_CLIENT.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=[
+                    "Listen carefully to this voice message. "
+                    "Understand what the speaker says and answer "
+                    "the question in the same language. "
+                    "Keep your answer friendly, clear and concise.",
+                    audio_part
+                ]
+            )
+
+            answer = response.text
+
+            if not answer or not answer.strip():
+                await update.message.reply_text(
+                    "ይቅርታ፣ ድምፅህን መረዳት አልቻልኩም።"
+                )
+                return
+
+            # Generate spoken answer using Gemini TTS
+            tts_response = await TTS_CLIENT.aio.interactions.create(
+                model=AUDIO_MODEL,
+                input=[
+                    {
+                        "type": "user_input",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": answer,
+                                "annotations": [
+                                    {
+                                        "type": "speech_metadata",
+                                        "style": "Warm, friendly and natural conversational delivery."
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ],
+                response_format={"type": "audio"},
+                generation_config={
+                    "speech_config": [
+                        {"voice": VOICE_NAME}
+                    ]
+                }
+            )
+
+            if (
+                not tts_response.output_audio
+                or not tts_response.output_audio.data
+            ):
+                raise RuntimeError("Gemini did not return audio")
+
+            audio_data = base64.b64decode(
+                tts_response.output_audio.data
+            )
+
+            # Save generated WAV audio
+            with open(output_path, "wb") as audio_file:
+                audio_file.write(audio_data)
+
+            # Convert WAV to Telegram-compatible OGG/OPUS
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-y",
+                    "-i", output_path,
+                    "-c:a", "libopus",
+                    "-b:a", "32k",
+                    "-ac", "1",
+                    "-ar", "48000",
+                    "-f", "ogg",
+                    telegram_voice_path
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+
+            # Send voice reply to Telegram
+            with open(telegram_voice_path, "rb") as voice:
+                await update.message.reply_voice(
+                    voice=voice,
+                    caption="🎙️ HUSS VIBE Assistant"
+                )
+
+    except Exception as e:
+        print("Voice processing error:", e)
+
+        await update.message.reply_text(
+            "⚠️ የድምፅ መልስ ማዘጋጀት ላይ ችግር ተፈጥሯል። "
+            "እባክህ እንደገና ሞክር።"
+        )
+
+
 # START COMMAND
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
     await update.message.reply_text(
         "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
         "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር "
@@ -404,11 +587,16 @@ def main():
         raise RuntimeError("BOT_TOKEN is missing")
 
     if not GEMINI_API_KEY:
-        print("WARNING: GEMINI_API_KEY is missing. Gemini AI is disabled.")
+        print(
+            "WARNING: GEMINI_API_KEY is missing. "
+            "Gemini AI is disabled."
+        )
 
     app = Application.builder().token(TOKEN).build()
 
-    app.add_handler(CommandHandler("start", start))
+    app.add_handler(
+        CommandHandler("start", start)
+    )
 
     app.add_handler(
         MessageHandler(
@@ -421,6 +609,13 @@ def main():
         CallbackQueryHandler(
             verify_member,
             pattern=r"^verify:\d+$"
+        )
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.VOICE,
+            handle_voice
         )
     )
 
