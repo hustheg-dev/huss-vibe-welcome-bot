@@ -10,8 +10,7 @@ from telegram.ext import (
 )
 
 TOKEN = os.environ.get("BOT_TOKEN")
-IMAGE = Path("welcome.jpg")
-
+IMAGE = Path(__file__).resolve().parent / "welcome.jpg"
 WELCOME = """
 👋 እንኳን ወደ HUSS VIBE Community በደህና መጡ! ❤️
 
