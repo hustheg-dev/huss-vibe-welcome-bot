@@ -11,6 +11,7 @@ from telegram.ext import (
     Application,
     MessageHandler,
     CallbackQueryHandler,
+    CommandHandler,
     ContextTypes,
     filters
 )
@@ -20,36 +21,10 @@ TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL = "@Hussvibe01"
 CHANNEL_LINK = "https://t.me/Hussvibe01"
 
+TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=2115950"
+TELEGRAM_LINK = "https://t.me/Hussvibe"
+
 IMAGE = Path(__file__).resolve().parent / "file_0000000030b48243bb3498f60ee6c4eb.png"
-
-WELCOME = """
-🎉 እንኳን ወደ HUSS VIBE COMMUNITY በደህና መጣህ!
-
-👋 ሰላም {name}!
-
-❓ ሥራ ፈልገህ አላገኘህም?
-❓ በኢንተርኔት ገቢ ማግኘት ትፈልጋለህ ግን ከየት እንደምትጀምር አታውቅም?
-❓ አዳዲስ እድሎችን ለማግኘት ፍላጎት አለህ ግን ትክክለኛ መመሪያ አጥተሃል?
-
-አንተ ብቻህን አይደለህም!
-
-🚀 HUSS VIBE የተፈጠረው እንደ አንተ አዳዲስ እድሎችን ለሚፈልጉ ሰዎች መማሪያ፣ የሥራ መረጃና የልምድ መለዋወጫ ቦታ እንዲሆን ነው።
-
-💡 እዚህ የምናደርገው፦
-✅ የመስመር ላይ የሥራ እድሎችን እንጋራለን።
-✅ እንዴት መጀመር እንደሚቻል እንማማራለን።
-✅ ችግሮችን እንወያያለን፣ መፍትሄዎችንም እንፈልጋለን።
-✅ እርስ በርስ እንረዳዳለን።
-
-⚠️ እውነቱን እንናገር!
-በውሸት የተረጋገጠ ገቢ ወይም ፈጣን ሀብት ብለን ቃል አንገባም። እዚህ የምንሰጠው እውነተኛ መረጃ፣ ትክክለኛ አቅጣጫና የመማር እድል ነው። እንማራለን፣ እንሞክራለን፣ በትጋትም እንሻሻላለን።
-
-🔥 እድልን መጠበቅ ብቻ አይበቃም፤ ለመጠቀም መዘጋጀትም ያስፈልጋል!
-
-❤️ ወደ ቤተሰባችን በደህና መጣህ!
-
-HUSS VIBE — Learn. Work. Grow.
-"""
 
 
 def permissions(allowed):
@@ -67,6 +42,14 @@ def permissions(allowed):
     )
 
 
+def work_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📲 Tello አፕን ክፈት / ተመዝገብ", url=TELLO_LINK)],
+        [InlineKeyboardButton("💬 ከHUSS VIBE ጋር ተገናኝ", url=TELEGRAM_LINK)]
+    ])
+
+
+# NEW MEMBER WELCOME
 async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for member in update.message.new_chat_members:
         if member.is_bot:
@@ -74,7 +57,6 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id = update.effective_chat.id
 
-        # Temporarily restrict the new member
         try:
             await context.bot.restrict_chat_member(
                 chat_id=chat_id,
@@ -86,18 +68,8 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
             continue
 
         keyboard = [
-            [
-                InlineKeyboardButton(
-                    "📢 JOIN HUSS VIBE CHANNEL",
-                    url=CHANNEL_LINK
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "✅ I've Joined",
-                    callback_data=f"verify:{member.id}"
-                )
-            ]
+            [InlineKeyboardButton("📢 JOIN HUSS VIBE CHANNEL", url=CHANNEL_LINK)],
+            [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{member.id}")]
         ]
 
         markup = InlineKeyboardMarkup(keyboard)
@@ -127,16 +99,14 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
 
 
-async def verify_member(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+# CHANNEL MEMBERSHIP VERIFICATION
+async def verify_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
 
     try:
         target_id = int(query.data.split(":")[1])
     except (ValueError, IndexError):
+        await query.answer("ማረጋገጫው ትክክል አይደለም።", show_alert=True)
         return
 
     if query.from_user.id != target_id:
@@ -154,19 +124,28 @@ async def verify_member(
             user_id=target_id
         )
 
-        if member.status not in ("member", "administrator", "creator"):
-            if not (member.status == "restricted" and member.is_member):
-                await query.answer(
-                    "❌ እባክዎ Channel መጀመሪያ Join ያድርጉ!",
-                    show_alert=True
-                )
-                return
+        joined = member.status in ("member", "administrator", "creator")
+
+        if member.status == "restricted" and member.is_member:
+            joined = True
+
+        if not joined:
+            await query.answer(
+                "❌ እባክዎ Channel መጀመሪያ Join ያድርጉ!",
+                show_alert=True
+            )
+            return
+
+        # Restore the group's default permissions
+        chat = await context.bot.get_chat(chat_id)
 
         await context.bot.restrict_chat_member(
             chat_id=chat_id,
             user_id=target_id,
-            permissions=permissions(True)
+            permissions=chat.permissions or permissions(True)
         )
+
+        await query.answer("✅ ተረጋግጧል!")
 
         await query.message.reply_text(
             "🎉 እንኳን ደስ አለህ!\n\n"
@@ -175,16 +154,127 @@ async def verify_member(
             "👑 WELCOME TO HUSS VIBE!"
         )
 
-        await query.edit_message_reply_markup(
-            reply_markup=None
-        )
+        await query.edit_message_reply_markup(reply_markup=None)
 
     except Exception as e:
         print("Verification error:", e)
         await query.answer(
-            "⚠️ ማረጋገጥ አልተሳካም። እባክዎ እንደገና ይሞክሩ።",
+            "⚠️ ማረጋገጥ አልተሳካም። እንደገና ይሞክሩ።",
             show_alert=True
         )
+
+
+# WORK INFORMATION AND QUESTION ANSWERS
+async def answer_work_questions(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    if not update.message or not update.message.text:
+        return
+
+    text = update.message.text.lower().strip()
+
+    # Tello introduction
+    if any(word in text for word in [
+        "tello", "ቴሎ", "ቴሎ ምን", "ምንድነው ቴሎ"
+    ]):
+        answer = (
+            "🌐 Tello ምንድነው?\n\n"
+            "Tello በመስመር ላይ የሚሰራበት መድረክ ነው። "
+            "እዚህ የሚገኙ የስራ እድሎችን ለመረዳት "
+            "አፑን በመጫን መመዝገብና የስራ ሂደቱን መማር ይቻላል።\n\n"
+            "ለመጀመር ከታች ያለውን ሊንክ ተጠቀም።"
+        )
+
+    # Registration and download
+    elif any(word in text for word in [
+        "አውርድ", "አፕ", "app", "download",
+        "register", "registration", "መመዝገብ",
+        "ምዝገባ", "invitation", "invite", "ሊንክ",
+        "id", "አድራሻ"
+    ]):
+        answer = (
+            "📲 Tello እንዴት መመዝገብ ይቻላል?\n\n"
+            "1️⃣ ከታች ያለውን Invitation Link ክፈት።\n"
+            "2️⃣ የሚታየውን መመሪያ ተከትለህ አፑን አውርድ።\n"
+            "3️⃣ በInvitation ID 2115950 ስር መመዝገብህን አረጋግጥ።\n"
+            "4️⃣ ከተመዘገብክ በኋላ @Hussvibe አግኝ።\n\n"
+            "⚠️ ምዝገባህ በትክክል መፈጸሙን አረጋግጥ።"
+        )
+
+    # How to start working
+    elif any(word in text for word in [
+        "ስራ", "ሥራ", "work", "job", "ጀምር",
+        "መጀመር", "እጀምራለሁ", "እሰራለሁ",
+        "ከአንተ ጋር", "አብሮ", "መስራት"
+    ]):
+        answer = (
+            "🚀 እንኳን ወደ HUSS VIBE በደህና መጣህ!\n\n"
+            "ከእኔ ጋር ስራ ለመጀመር፦\n"
+            "1️⃣ Telloን በInvitation Link ክፈት።\n"
+            "2️⃣ በእኔ Invitation ID 2115950 ተመዝገብ።\n"
+            "3️⃣ ከተመዘገብክ በኋላ በTelegram አግኘኝ።\n"
+            "4️⃣ የስራውን አሰራር እመራሃለሁ።\n\n"
+            "ለመጀመር ከታች ያለውን ሊንክ ተጫን።"
+        )
+
+    # Earnings and points
+    elif any(word in text for word in [
+        "ገቢ", "ገንዘብ", "ብር", "ክፍያ",
+        "earn", "earning", "money", "payment",
+        "points", "ፖይንት", "ገቢ ማግኘት"
+    ]):
+        answer = (
+            "💰 ስለ Tello ገቢና Points\n\n"
+            "በTello ውስጥ የሚገኘው ገቢ በስራ አይነት፣ "
+            "በተግባርና በመድረኩ ደንቦች ላይ ይመሰረታል።\n\n"
+            "የተወሰነ ገቢ ወይም ፈጣን ትርፍ ዋስትና የለም። "
+            "የPoints እና የክፍያ ሁኔታዎችን በአፑ ውስጥ አረጋግጥ።\n\n"
+            "ለተጨማሪ መመሪያ @Hussvibe አግኝ።"
+        )
+
+    # After registration
+    elif any(word in text for word in [
+        "ተመዝግቤ", "ተመዝግቤያለሁ",
+        "registered", "after registration",
+        "ከተመዘገብኩ", "ከዚያ በኋላ",
+        "ምን ላድርግ", "ቀጣይ"
+    ]):
+        answer = (
+            "✅ ከተመዘገብክ በኋላ\n\n"
+            "አሁን የTello መለያህን ከፍተህ የሚታዩትን "
+            "የስራ አማራጮች ተመልከት።\n\n"
+            "ከዚያ በTelegram @Hussvibe አግኘኝ። "
+            "የሚቀጥለውን እርምጃ እመራሃለሁ።"
+        )
+
+    # Contact
+    elif any(word in text for word in [
+        "አግኝ", "contact", "telegram",
+        "ማነጋገር", "ልናገር", "አንተን"
+    ]):
+        answer = (
+            "💬 ከHUSS VIBE ጋር ለመገናኘት፦\n\n"
+            "Telegram: @Hussvibe\n\n"
+            "ጥያቄህን በቀጥታ ላክልኝ።"
+        )
+
+    else:
+        return
+
+    await update.message.reply_text(
+        answer,
+        reply_markup=work_keyboard()
+    )
+
+
+# START COMMAND
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
+        "ስለ Tello፣ ምዝገባ፣ ስራ መጀመር ወይም ገቢ ጥያቄ ጠይቀኝ።",
+        reply_markup=work_keyboard()
+    )
 
 
 def main():
@@ -192,6 +282,8 @@ def main():
         raise RuntimeError("BOT_TOKEN is missing")
 
     app = Application.builder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
 
     app.add_handler(
         MessageHandler(
@@ -207,7 +299,14 @@ def main():
         )
     )
 
-    print("HUSS VIBE Welcome Bot is running...")
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            answer_work_questions
+        )
+    )
+
+    print("HUSS VIBE Assistant Bot is running...")
     app.run_polling()
 
 
