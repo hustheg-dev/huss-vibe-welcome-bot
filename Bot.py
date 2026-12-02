@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 
@@ -136,7 +137,6 @@ async def verify_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        # Restore the group's default permissions
         chat = await context.bot.get_chat(chat_id)
 
         await context.bot.restrict_chat_member(
@@ -174,8 +174,30 @@ async def answer_work_questions(
 
     text = update.message.text.lower().strip()
 
-    # Tello introduction
+    # TASKS AND MOTIVATION
     if any(word in text for word in [
+        "task", "tasks", "ታስክ", "ታስኮች",
+        "ተስፋ", "አትቁረጥ", "አልችልም",
+        "ማበረታቻ", "ከባድ", "እንዳያመልጠኝ",
+        "tasks እንዴት", "task እንዴት"
+    ]):
+        answer = (
+            "🌟 አትቁረጥ! ስኬት በትንሽ እርምጃ ይጀምራል!\n\n"
+            "መጀመሪያ ላይ ሁሉንም ነገር አለማወቅ ተፈጥሯዊ ነው። "
+            "በደረጃ በደረጃ ተማር።\n\n"
+            "📌 Tasks እንዳያመልጡህ፦\n\n"
+            "1️⃣ በየቀኑ Tello አፕህን ተመልከት።\n"
+            "2️⃣ አዳዲስ Tasks መጥተው እንደሆነ ፈትሽ።\n"
+            "3️⃣ የጊዜ ገደብ ያላቸውን Tasks በጊዜው አጠናቅቅ።\n"
+            "4️⃣ የTask መመሪያዎችን በጥንቃቄ አንብብ።\n"
+            "5️⃣ ያልገባህን ነገር ጠይቅ።\n\n"
+            "🔥 ሁሉንም በአንድ ቀን ማወቅ አያስፈልግም። "
+            "ትንሽ ትንሽ ተማርና በትጋት ቀጥል!\n\n"
+            "💬 ለእርዳታ @Hussvibe"
+        )
+
+    # TELLO INTRODUCTION
+    elif any(word in text for word in [
         "tello", "ቴሎ", "ቴሎ ምን", "ምንድነው ቴሎ"
     ]):
         answer = (
@@ -186,7 +208,7 @@ async def answer_work_questions(
             "ለመጀመር ከታች ያለውን ሊንክ ተጠቀም።"
         )
 
-    # Registration and download
+    # REGISTRATION AND DOWNLOAD
     elif any(word in text for word in [
         "አውርድ", "አፕ", "app", "download",
         "register", "registration", "መመዝገብ",
@@ -202,7 +224,7 @@ async def answer_work_questions(
             "⚠️ ምዝገባህ በትክክል መፈጸሙን አረጋግጥ።"
         )
 
-    # How to start working
+    # HOW TO START WORKING
     elif any(word in text for word in [
         "ስራ", "ሥራ", "work", "job", "ጀምር",
         "መጀመር", "እጀምራለሁ", "እሰራለሁ",
@@ -218,7 +240,7 @@ async def answer_work_questions(
             "ለመጀመር ከታች ያለውን ሊንክ ተጫን።"
         )
 
-    # Earnings and points
+    # EARNINGS AND POINTS
     elif any(word in text for word in [
         "ገቢ", "ገንዘብ", "ብር", "ክፍያ",
         "earn", "earning", "money", "payment",
@@ -233,7 +255,7 @@ async def answer_work_questions(
             "ለተጨማሪ መመሪያ @Hussvibe አግኝ።"
         )
 
-    # After registration
+    # AFTER REGISTRATION
     elif any(word in text for word in [
         "ተመዝግቤ", "ተመዝግቤያለሁ",
         "registered", "after registration",
@@ -248,7 +270,7 @@ async def answer_work_questions(
             "የሚቀጥለውን እርምጃ እመራሃለሁ።"
         )
 
-    # Contact
+    # CONTACT
     elif any(word in text for word in [
         "አግኝ", "contact", "telegram",
         "ማነጋገር", "ልናገር", "አንተን"
@@ -272,7 +294,8 @@ async def answer_work_questions(
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
-        "ስለ Tello፣ ምዝገባ፣ ስራ መጀመር ወይም ገቢ ጥያቄ ጠይቀኝ።",
+        "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር "
+        "ወይም ገቢ ጥያቄ ጠይቀኝ።",
         reply_markup=work_keyboard()
     )
 
@@ -312,4 +335,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
