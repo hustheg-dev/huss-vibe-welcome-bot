@@ -24,11 +24,13 @@ WELCOME = """
 Enjoy your stay!
 """
 
+
 async def welcome(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-     print("NEW MEMBER EVENT RECEIVED!")
+    print("NEW MEMBER EVENT RECEIVED!")
+
     for member in update.message.new_chat_members:
         if member.is_bot:
             continue
@@ -46,6 +48,7 @@ async def welcome(
                 )
         else:
             await update.message.reply_text(message)
+            
 
 def main():
     if not TOKEN:
