@@ -1,5 +1,6 @@
 import os
 import asyncio
+import base64
 import subprocess
 import tempfile
 from pathlib import Path
