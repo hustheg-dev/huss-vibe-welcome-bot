@@ -1,3 +1,4 @@
+
 import os
 import asyncio
 import subprocess
@@ -41,6 +42,15 @@ GEMINI_CLIENT = (
     if GEMINI_API_KEY else None
 )
 
+# TTS uses the v1beta API.
+TTS_CLIENT = (
+    genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options={"api_version": "v1beta"},
+    )
+    if GEMINI_API_KEY else None
+)
+
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AUDIO_MODEL = "gemini-3.8-flash-tts"
 VOICE_NAME = "Aoede"
@@ -73,13 +83,26 @@ async def gemini_request(request_function, attempts=3):
         except Exception as error:
             error_text = str(error).upper()
 
+            # Do not retry exhausted daily quota.
+            quota_exhausted = any(
+                word in error_text
+                for word in [
+                    "RESOURCE_EXHAUSTED",
+                    "QUOTA EXCEEDED",
+                    "FREE_TIER_REQUESTS",
+                    "DAILY LIMIT",
+                ]
+            )
+
+            if quota_exhausted:
+                raise
+
             temporary_error = any(
                 code in error_text
                 for code in [
                     "503",
                     "UNAVAILABLE",
                     "429",
-                    "RESOURCE_EXHAUSTED",
                     "500",
                     "INTERNAL",
                 ]
@@ -119,7 +142,7 @@ def permissions(allowed):
 
 
 # =========================================================
-# KEYBOARD
+# KEYBOARDS
 # =========================================================
 
 def work_keyboard():
@@ -161,7 +184,7 @@ def draft_keyboard():
 
 
 # =========================================================
-# GET TELEGRAM IDS
+# TELEGRAM IDS
 # =========================================================
 
 async def get_ids(update, context):
@@ -246,16 +269,11 @@ WRITING STYLE:
 # =========================================================
 
 async def generate_voice_audio(text):
-    """
-    Generate female voice audio and convert it into
-    Telegram-compatible OGG/OPUS voice message bytes.
-    """
-
-    if not GEMINI_CLIENT:
-        raise RuntimeError("Gemini client is unavailable")
+    if not TTS_CLIENT:
+        raise RuntimeError("TTS client is unavailable")
 
     tts_response = await gemini_request(
-        lambda: GEMINI_CLIENT.aio.models.generate_content(
+        lambda: TTS_CLIENT.aio.models.generate_content(
             model=AUDIO_MODEL,
             contents=text,
             config=types.GenerateContentConfig(
@@ -274,13 +292,11 @@ async def generate_voice_audio(text):
     )
 
     audio_data = None
-    mime_type = None
 
     if tts_response.candidates:
         for part in tts_response.candidates[0].content.parts:
             if part.inline_data and part.inline_data.data:
                 audio_data = part.inline_data.data
-                mime_type = part.inline_data.mime_type
                 break
 
     if not audio_data:
@@ -295,12 +311,8 @@ async def generate_voice_audio(text):
 
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
 
-        # Gemini commonly returns raw 24 kHz PCM audio.
-        # If it returns a WAV file, let FFmpeg detect the WAV header.
         if audio_data[:4] == b"RIFF":
-            input_options = [
-                "-i", input_path,
-            ]
+            input_options = ["-i", input_path]
         else:
             input_options = [
                 "-f", "s16le",
@@ -361,13 +373,7 @@ async def show_text_draft(update, context, draft):
 # =========================================================
 
 async def show_voice_draft(update, context, draft):
-    await update.message.reply_text(
-        "🎙️ የግሩፕ የድምፅ ማስታወቂያህ ተዘጋጅቷል!\n\n"
-        "📝 የሚነገረው ጽሑፍ፦\n\n"
-        + draft
-        + "\n\n🎧 የድምፁን Preview አድምጥ።"
-    )
-
+    # Generate voice before showing the final preview.
     try:
         voice_data = await generate_voice_audio(draft)
 
@@ -375,6 +381,13 @@ async def show_voice_draft(update, context, draft):
         context.user_data["draft_voice"] = voice_data
         context.user_data["draft_type"] = "voice"
         context.user_data["draft_state"] = "preview"
+
+        await update.message.reply_text(
+            "🎙️ የግሩፕ የድምፅ ማስታወቂያህ ተዘጋጅቷል!\n\n"
+            "📝 የሚነገረው ጽሑፍ፦\n\n"
+            + draft
+            + "\n\n🎧 የድምፁን Preview አድምጥ።"
+        )
 
         voice_stream = io.BytesIO(voice_data)
         voice_stream.name = "huss_vibe_voice.ogg"
@@ -388,14 +401,13 @@ async def show_voice_draft(update, context, draft):
     except Exception as error:
         print("Group voice generation error:", error)
 
-        context.user_data.pop("draft_text", None)
-        context.user_data.pop("draft_voice", None)
-        context.user_data.pop("draft_type", None)
-
         await update.message.reply_text(
             "⚠️ የድምፅ Preview ማዘጋጀት አልተቻለም።\n"
-            "እባክህ እንደገና ሞክር።"
+            "ስለዚህ በጽሑፍ እንድታረጋግጥ አዘጋጅቼልሃለሁ።"
         )
+
+        # Text approval is the fallback if TTS fails.
+        await show_text_draft(update, context, draft)
 
 
 # =========================================================
@@ -412,60 +424,66 @@ async def admin_broadcast(update, context):
     user_text = update.message.text.strip()
     state = context.user_data.get("draft_state")
 
-    if state == "waiting_idea":
+    if state in ("waiting_idea", "waiting_edit"):
+        previous = (
+            context.user_data.get("draft_text")
+            if state == "waiting_edit"
+            else None
+        )
+
+        previous_type = context.user_data.get("draft_type")
         idea = user_text
-        previous = None
 
-    elif state == "waiting_edit":
-        idea = user_text
-        previous = context.user_data.get("draft_text")
+        await update.message.reply_text(
+            "🤖 መልዕክቱን እያዘጋጀሁ ነው..."
+        )
 
-    else:
-        trigger_words = [
-            "ለgroup",
-            "ለግሩፕ",
-            "ለgroup መልዕክት",
-            "መልዕክት አዘጋጅ",
-            "ማስታወቂያ አዘጋጅ",
-            "prepare group",
-            "group message",
-            "create announcement",
-            "announcement",
-        ]
+        draft = await create_group_draft(idea, previous)
 
-        if any(word in user_text.lower() for word in trigger_words):
-            context.user_data["draft_state"] = "waiting_idea"
-
+        if not draft:
             await update.message.reply_text(
-                "✍️ ምን ዓይነት መልዕክት ላዘጋጅልህ?\n\n"
-                "ሀሳብህን ንገረኝ። የሚፈልገውን "
-                "ቋንቋም ግለጽ።\n\n"
-                "ምሳሌ፦ ስለ Tello Tasks አባላትን "
-                "የሚያበረታታ መልዕክት በEnglish አዘጋጅ።\n\n"
-                "🎙️ ወይም የድምፅ መልዕክት ላክልኝ።"
+                "⚠️ መልዕክቱን ማዘጋጀት አልተቻለም። "
+                "እንደገና ሞክር።"
             )
             return
 
+        if previous_type == "voice" and state == "waiting_edit":
+            await show_voice_draft(update, context, draft)
+        else:
+            await show_text_draft(update, context, draft)
+
+        return
+
+    trigger_words = [
+        "ለgroup",
+        "ለግሩፕ",
+        "ለግሩፑ",
+        "ለአባላት",
+        "ለሜምበሮች",
+        "ለgroup መልዕክት",
+        "መልዕክት አዘጋጅ",
+        "ማስታወቂያ አዘጋጅ",
+        "prepare group",
+        "group message",
+        "create announcement",
+        "announcement",
+    ]
+
+    if any(word in user_text.lower() for word in trigger_words):
+        context.user_data["draft_state"] = "waiting_idea"
+
         await update.message.reply_text(
-            "🤖 ለግሩፕ መልዕክት ለማዘጋጀት "
-            "«ለGroup መልዕክት አዘጋጅ» በለኝ።"
+            "✍️ ምን ዓይነት መልዕክት ላዘጋጅልህ?\n\n"
+            "ሀሳብህን ንገረኝ። የሚፈልገውን "
+            "ቋንቋም ግለጽ።\n\n"
+            "ምሳሌ፦ ስለ Tello Tasks አባላትን "
+            "የሚያበረታታ መልዕክት በEnglish አዘጋጅ።\n\n"
+            "🎙️ ወይም የድምፅ መመሪያ ላክልኝ።"
         )
         return
 
-    await update.message.reply_text(
-        "🤖 መልዕክቱን እያዘጋጀሁ ነው..."
-    )
-
-    draft = await create_group_draft(idea, previous)
-
-    if not draft:
-        await update.message.reply_text(
-            "⚠️ መልዕክቱን ማዘጋጀት አልተቻለም። "
-            "እንደገና ሞክር።"
-        )
-        return
-
-    await show_text_draft(update, context, draft)
+    # Owner can also ask normal private text questions.
+    await answer_work_questions(update, context)
 
 
 # =========================================================
@@ -503,6 +521,41 @@ async def transcribe_voice(input_path):
 
 
 # =========================================================
+# DETECT GROUP ANNOUNCEMENT INTENT
+# =========================================================
+
+def is_group_announcement_request(transcript, state=None):
+    if state in ("waiting_idea", "waiting_edit"):
+        return True
+
+    text = transcript.lower()
+
+    group_words = [
+        "ለግሩፕ",
+        "ለግሩፑ",
+        "ለግሩፖች",
+        "ለአባላት",
+        "ለሜምበሮች",
+        "ግሩፑ ላይ",
+        "ግሩፕ ላይ",
+        "ለgroup",
+        "ለ group",
+        "group announcement",
+        "group message",
+        "send to group",
+        "post to group",
+        "prepare group",
+        "create announcement",
+        "announcement for members",
+        "ማስታወቂያ",
+        "ለግሩፕ አዘጋጅ",
+        "ለአባላት አዘጋጅ",
+    ]
+
+    return any(word in text for word in group_words)
+
+
+# =========================================================
 # OWNER VOICE ANNOUNCEMENT
 # =========================================================
 
@@ -518,16 +571,24 @@ async def owner_voice_announcement(update, context, transcript):
             + "\n\nOwner's requested changes:\n"
             + transcript
         )
-
     else:
         instruction = transcript
+
+    previous = (
+        context.user_data.get("draft_text")
+        if state == "waiting_edit"
+        else None
+    )
 
     await update.message.reply_text(
         "🎙️ የድምፅ መመሪያህን ተረድቻለሁ።\n"
         "🤖 የግሩፕ ማስታወቂያውን እያዘጋጀሁ ነው..."
     )
 
-    draft = await create_group_draft(instruction)
+    draft = await create_group_draft(
+        instruction,
+        previous if not instruction.startswith("Previous announcement:") else None,
+    )
 
     if not draft:
         await update.message.reply_text(
@@ -785,12 +846,10 @@ async def verify_member(update, context):
             )
             return
 
-        chat = await context.bot.get_chat(chat_id)
-
         await context.bot.restrict_chat_member(
             chat_id=chat_id,
             user_id=target_id,
-            permissions=chat.permissions or permissions(True),
+            permissions=permissions(True),
         )
 
         await query.answer("✅ ተረጋግጧል!")
@@ -1076,19 +1135,24 @@ async def handle_voice(update, context):
 
             print("Voice transcription:", transcript)
 
-        # OWNER PRIVATE VOICE = GROUP ANNOUNCEMENT
-        if (
+        is_owner_private = (
             update.effective_user.id == OWNER_ID
             and update.effective_chat.type == "private"
-        ):
-            await owner_voice_announcement(
-                update,
-                context,
-                transcript,
-            )
-            return
+        )
 
-        # OTHER USERS = NORMAL AI VOICE ANSWER
+        # Owner voice can be either an announcement or a normal question.
+        if is_owner_private:
+            state = context.user_data.get("draft_state")
+
+            if is_group_announcement_request(transcript, state):
+                await owner_voice_announcement(
+                    update,
+                    context,
+                    transcript,
+                )
+                return
+
+        # Normal voice question: answer with voice.
         answer = get_work_answer(transcript)
 
         if answer is None:
@@ -1100,23 +1164,35 @@ async def handle_voice(update, context):
             )
             return
 
-        voice_data = await generate_voice_audio(answer)
+        try:
+            voice_data = await generate_voice_audio(answer)
 
-        voice_stream = io.BytesIO(voice_data)
-        voice_stream.name = "huss_vibe_reply.ogg"
+            voice_stream = io.BytesIO(voice_data)
+            voice_stream.name = "huss_vibe_reply.ogg"
 
-        await update.message.reply_voice(
-            voice=voice_stream,
-            caption="🎙️ HUSS VIBE Assistant",
-        )
+            await update.message.reply_voice(
+                voice=voice_stream,
+                caption="🎙️ HUSS VIBE Assistant",
+            )
+
+        except Exception as voice_error:
+            print("Private voice generation failed:", voice_error)
+
+            # If TTS quota is exhausted, answer in text instead.
+            await update.message.reply_text(
+                "📝 የድምፅ አገልግሎቱ አሁን ላይ ችግር ስላለ "
+                "በጽሑፍ እመልስልሃለሁ።\n\n"
+                + answer,
+                reply_markup=work_keyboard(),
+            )
 
     except Exception as error:
         print("Voice processing error:", error)
 
         try:
             await update.message.reply_text(
-                "⚠️ የድምፅ መልስ ማዘጋጀት ላይ ችግር ተፈጥሯል። "
-                "እባክህ እንደገና ሞክር።"
+                "⚠️ የድምፅ መልዕክቱን ማስተናገድ ላይ "
+                "ችግር ተፈጥሯል። እባክህ እንደገና ሞክር።"
             )
         except Exception as reply_error:
             print("Voice error reply failed:", reply_error)
@@ -1139,7 +1215,7 @@ async def start(update, context):
         "🤖 ለGroup ማስታወቂያ ማዘጋጀት "
         "«ለGroup መልዕክት አዘጋጅ» በለኝ።\n\n"
         "🎙️ የግሩፕ የድምፅ ማስታወቂያ ለመላክ "
-        "በቀጥታ የድምፅ መመሪያ ላክልኝ።\n\n"
+        "በድምፅ «ለግሩፕ ማስታወቂያ አዘጋጅ» በል።\n\n"
         "የምትፈልገውን ቋንቋ በግልጽ ግለጽ።",
         reply_markup=work_keyboard(),
     )
@@ -1213,7 +1289,9 @@ def main():
         )
     )
 
-    # Owner private text messages: announcement creator
+    # Owner private text messages.
+    # Announcement instructions are handled here.
+    # Other owner text messages get normal AI answers.
     app.add_handler(
         MessageHandler(
             filters.ChatType.PRIVATE
@@ -1224,7 +1302,7 @@ def main():
         )
     )
 
-    # Voice messages: owner announcement or member AI reply
+    # Voice messages: owner announcement or normal voice Q&A.
     app.add_handler(
         MessageHandler(
             filters.VOICE,
@@ -1232,7 +1310,7 @@ def main():
         )
     )
 
-    # Normal text questions from members
+    # Normal text questions from other members.
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
