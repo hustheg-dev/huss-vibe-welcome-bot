@@ -1,5 +1,6 @@
 import os
 import io
+import json
 import asyncio
 import tempfile
 import subprocess
@@ -37,6 +38,7 @@ CONTACT_LINK = "https://t.me/Hussvibe"
 BASE_DIR = Path(__file__).resolve().parent
 IMAGE = BASE_DIR / "file_0000000030b48243bb3498f60ee6c4eb.png"
 WELCOME_VOICE_FILE = BASE_DIR / "welcome_voice.ogg"
+COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 WELCOME_VOICE_TEXT = (
     "ሰላም! ወደ HUSS VIBE እንኳን በደህና መጡ። "
     "የHUSS VIBE Channel ተቀላቀሉ። ከዚያም I've Joined "
@@ -87,6 +89,11 @@ def work_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📲 Tello አፕን ክፈት / ተመዝገብ", url=TELLO_LINK)],
         [InlineKeyboardButton("💬 ከHUSS VIBE ጋር ተገናኝ", url=CONTACT_LINK)],
+        [
+            InlineKeyboardButton("🔗 የእኔ መጋበዣ ሊንክ", callback_data="comm_invite"),
+            InlineKeyboardButton("🎁 ዕለታዊ Check-in", callback_data="comm_checkin"),
+        ],
+        [InlineKeyboardButton("🏆 ምርጥ ተሳታፊዎች (Leaderboard)", callback_data="comm_top")],
     ])
 
 def draft_keyboard():
@@ -104,6 +111,121 @@ async def get_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Your Telegram ID: {update.effective_user.id}\n"
             f"Chat ID: {update.effective_chat.id}"
         )
+
+# ========================= REFERRAL, CHECK-IN & LEADERBOARD =========================
+def load_community_data():
+    if COMMUNITY_DATA_FILE.exists():
+        try:
+            return json.loads(COMMUNITY_DATA_FILE.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print("Community data load error:", exc)
+    return {"users": {}}
+
+def save_community_data(data):
+    try:
+        COMMUNITY_DATA_FILE.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except Exception as exc:
+        print("Community data save error:", exc)
+
+def ensure_user_record(data, user):
+    uid = str(user.id)
+    name = user.first_name or user.username or "Member"
+    if uid not in data["users"]:
+        data["users"][uid] = {
+            "name": name,
+            "points": 0,
+            "referrals": 0,
+            "referred_by": None,
+            "last_checkin": None,
+        }
+    else:
+        data["users"][uid]["name"] = name
+    return data["users"][uid]
+
+async def build_invite_text(user, context):
+    data = load_community_data()
+    record = ensure_user_record(data, user)
+    save_community_data(data)
+    bot_info = await context.bot.get_me()
+    invite_link = f"https://t.me/{bot_info.username}?start=ref_{user.id}"
+    return (
+        f"🔗 **የ{record['name']} የግል መጋበዣ ሊንክ**\n\n"
+        f"{invite_link}\n\n"
+        f"👥 የጋበዝካቸው ሰዎች፦ **{record['referrals']}**\n"
+        f"⭐ ጠቅላላ ነጥብህ፦ **{record['points']}**\n\n"
+        "💡 ይህን ሊንክ ለጓደኞችህ ላክላቸው! አዲስ ሰው በሊንክህ ሲገባ **+10 ነጥብ** ታገኛለህ።"
+    )
+
+def perform_checkin(user):
+    data = load_community_data()
+    record = ensure_user_record(data, user)
+    today = datetime.now(ETHIOPIA_TZ).strftime("%Y-%m-%d")
+    if record.get("last_checkin") == today:
+        return (
+            f"✅ {record['name']}፣ የዛሬን ዕለታዊ Check-in አስቀድመህ አድርገሃል!\n"
+            f"⭐ ጠቅላላ ነጥብህ፦ **{record['points']}**\n"
+            "ነገ እንደገና ተመልሰህ +5 ነጥብ ውሰድ!"
+        )
+    record["last_checkin"] = today
+    record["points"] += 5
+    save_community_data(data)
+    return (
+        f"🎉 እንኳን ደስ አለህ {record['name']}!\n"
+        "🎁 የዛሬን **+5 ነጥብ** አግኝተሃል።\n"
+        f"⭐ ጠቅላላ ነጥብህ፦ **{record['points']}**"
+    )
+
+def build_leaderboard_text():
+    data = load_community_data()
+    users = list(data.get("users", {}).values())
+    if not users:
+        return "🏆 እስካሁን የተመዘገበ ነጥብ የለም። /checkin በማድረግ ወይም ሰው በመጋበዝ መጀመሪያ ሁን!"
+    users.sort(key=lambda u: (u.get("points", 0), u.get("referrals", 0)), reverse=True)
+    top_users = users[:5]
+    medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
+    lines = ["🏆 **የHUSS VIBE ምርጥ 5 ተሳታፊዎች**\n"]
+    for idx, u in enumerate(top_users):
+        lines.append(
+            f"{medals[idx]} **{u['name']}** — ⭐ {u.get('points', 0)} ነጥብ (👥 {u.get('referrals', 0)} ግብዣ)"
+        )
+    lines.append("\n🔥 ጓደኞችህን በመጋበዝ እና በየቀኑ Check-in በማድረግ ዝርዝሩ ውስጥ ግባ!")
+    return "\n".join(lines)
+
+async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or not update.message:
+        return
+    text = await build_invite_text(update.effective_user, context)
+    await update.message.reply_text(text, parse_mode="Markdown", disable_web_page_preview=True)
+
+async def checkin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or not update.message:
+        return
+    text = perform_checkin(update.effective_user)
+    await update.message.reply_text(text, parse_mode="Markdown")
+
+async def top_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message:
+        return
+    text = build_leaderboard_text()
+    await update.message.reply_text(text, parse_mode="Markdown")
+
+async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.message:
+        return
+    action = query.data
+    await query.answer()
+    if action == "comm_invite":
+        text = await build_invite_text(query.from_user, context)
+        await query.message.reply_text(text, parse_mode="Markdown", disable_web_page_preview=True)
+    elif action == "comm_checkin":
+        text = perform_checkin(query.from_user)
+        await query.message.reply_text(text, parse_mode="Markdown")
+    elif action == "comm_top":
+        text = build_leaderboard_text()
+        await query.message.reply_text(text, parse_mode="Markdown")
 
 # ========================= GEMINI TEXT =========================
 async def ask_gemini(question):
@@ -785,82 +907,4 @@ async def handle_voice(update, context):
         if owner_private:
             state = context.user_data.get("draft_state")
             if state in ("waiting_idea", "waiting_edit") or is_announcement_trigger(transcript):
-                await owner_voice_announcement(update, context, transcript)
-                return
-        answer = get_work_answer(transcript)
-        if answer is None:
-            answer = await ask_gemini(transcript)
-        try:
-            audio = await generate_voice_audio(answer)
-            stream = io.BytesIO(audio)
-            stream.name = "huss_vibe_reply.ogg"
-            await update.message.reply_voice(
-                voice=stream, caption="🎙️ HUSS VIBE Assistant"
-            )
-        except Exception as exc:
-            print("Reply TTS error:", exc)
-            await update.message.reply_text(
-                "📝 የድምፅ አገልግሎቱ አሁን ችግር ስላለ በጽሑፍ እመልስልሃለሁ።\n\n" + answer,
-                reply_markup=work_keyboard()
-            )
-    except Exception as exc:
-        print("Voice processing error:", exc)
-        await update.message.reply_text("⚠️ የድምፅ መልዕክቱን ማስተናገድ አልተቻለም። እንደገና ሞክር።")
-
-# ========================= START / ERRORS / MAIN =========================
-async def start(update, context):
-    await update.message.reply_text(
-        "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
-        "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
-        "🎙️ በድምፅ ስታናግረኝ በድምፅ እመልስልሃለሁ።\n"
-        "📝 ለGroup ማስታወቂያ «ለGroup መልዕክት አዘጋጅ» በለኝ።\n"
-        "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
-        reply_markup=work_keyboard()
-    )
-
-async def error_handler(update, context):
-    print("Telegram application error:", context.error)
-
-def main():
-    if not TOKEN:
-        raise RuntimeError("BOT_TOKEN is missing from environment variables")
-    if not GEMINI_API_KEY:
-        print("WARNING: GEMINI_API_KEY is missing; Gemini features are disabled.")
-    if not OWNER_ID:
-        raise RuntimeError("OWNER_ID is missing from environment variables")
-    if not GROUP_ID:
-        raise RuntimeError("GROUP_ID is missing from environment variables")
-
-    app = (
-        Application.builder()
-        .token(TOKEN)
-        .post_init(post_init)
-        .connect_timeout(30)
-        .read_timeout(60)
-        .write_timeout(60)
-        .pool_timeout(30)
-        .build()
-    )
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("id", get_ids))
-    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
-    app.add_handler(CallbackQueryHandler(verify_member, pattern=r"^verify:\d+$"))
-    app.add_handler(CallbackQueryHandler(psychology_callback, pattern=r"^psy:"))
-    app.add_handler(CallbackQueryHandler(draft_callback, pattern=r"^draft_(approve|edit|cancel)$"))
-
-    # Owner's private messages are handled before the general text handler.
-    app.add_handler(MessageHandler(
-        filters.ChatType.PRIVATE & filters.User(user_id=OWNER_ID)
-        & filters.TEXT & ~filters.COMMAND,
-        owner_text_message
-    ))
-    app.add_handler(MessageHandler(filters.VOICE, handle_voice))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_work_questions))
-    app.add_error_handler(error_handler)
-
-    print("HUSS VIBE Assistant Bot is running...")
-    app.run_polling()
-
-if __name__ == "__main__":
-    main()
+                await
