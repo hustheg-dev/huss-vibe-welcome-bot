@@ -71,6 +71,25 @@ IMAGE = (
     / "file_0000000030b48243bb3498f60ee6c4eb.png"
 )
 
+# =========================================================
+# WELCOME VOICE CACHE
+# =========================================================
+
+WELCOME_VOICE_FILE = (
+    Path(__file__).resolve().parent
+    / "welcome_voice.ogg"
+)
+
+WELCOME_VOICE_TEXT = (
+    "ሰላም! ወደ HUSS VIBE እንኳን በደህና መጡ። "
+    "የHUSS VIBE Channel ተቀላቀሉ። "
+    "ከዚያም I've Joined የሚለውን ቁልፍ በመጫን "
+    "አባልነታችሁን ያረጋግጡ። "
+    "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆዩ!"
+)
+
+WELCOME_VOICE_FAILED = False
+
 # Ethiopia local time
 ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
 
@@ -490,6 +509,89 @@ async def generate_voice_audio(text):
 
 
 # =========================================================
+# WELCOME GENDER ESTIMATION
+# =========================================================
+
+async def detect_name_gender(first_name):
+    if not GEMINI_CLIENT or not first_name:
+        return "unknown"
+
+    prompt = f"""
+Analyze this first name: {first_name}
+
+Estimate which form of address is more likely:
+- male
+- female
+- unknown
+
+Rules:
+- Use only the first name.
+- Do not claim certainty.
+- If the name is ambiguous or unfamiliar, return unknown.
+- Return exactly one word: male, female, or unknown.
+"""
+
+    try:
+        response = await gemini_request(
+            lambda: GEMINI_CLIENT.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0,
+                    max_output_tokens=10,
+                ),
+            )
+        )
+
+        result = (response.text or "").strip().lower()
+
+        if result == "male":
+            return "male"
+
+        if result == "female":
+            return "female"
+
+        return "unknown"
+
+    except Exception as error:
+        print("Name gender estimation error:", error)
+        return "unknown"
+
+
+# =========================================================
+# CACHED WELCOME VOICE
+# =========================================================
+
+async def get_welcome_voice():
+    global WELCOME_VOICE_FAILED
+
+    if WELCOME_VOICE_FILE.exists():
+        try:
+            return WELCOME_VOICE_FILE.read_bytes()
+        except Exception as error:
+            print("Welcome voice file error:", error)
+
+    if WELCOME_VOICE_FAILED or not TTS_CLIENT:
+        return None
+
+    try:
+        voice_data = await generate_voice_audio(
+            WELCOME_VOICE_TEXT
+        )
+
+        WELCOME_VOICE_FILE.write_bytes(voice_data)
+
+        print("Welcome voice generated and cached.")
+
+        return voice_data
+
+    except Exception as error:
+        WELCOME_VOICE_FAILED = True
+        print("Welcome voice generation failed:", error)
+        return None
+
+
+# =========================================================
 # SHOW TEXT DRAFT
 # =========================================================
 
@@ -848,6 +950,61 @@ async def welcome(update, context):
             print("Restriction error:", error)
             continue
 
+        name = member.first_name or "Friend"
+
+        # Ask Gemini to estimate gender from the first name.
+        gender = await detect_name_gender(name)
+
+        if gender == "female":
+            greeting = (
+                f"👋 ሰላም {name}!\n"
+                "👑 እንኳን ወደ HUSS VIBE በደህና መጣሽ!\n\n"
+                "በGroup ውስጥ መጻፍ ከመጀመርሽ በፊት "
+                "የHUSS VIBE Channel መቀላቀል ያስፈልጋል።"
+            )
+
+            steps = (
+                "1️⃣ JOIN CHANNEL ተጫኚ።\n"
+                "2️⃣ Channel ተቀላቀይ።\n"
+                "3️⃣ I've Joined ተጫኚ።"
+            )
+
+        elif gender == "male":
+            greeting = (
+                f"👋 ሰላም {name}!\n"
+                "👑 እንኳን ወደ HUSS VIBE በደህና መጣህ!\n\n"
+                "በGroup ውስጥ መጻፍ ከመጀመርህ በፊት "
+                "የHUSS VIBE Channel መቀላቀል ያስፈልጋል።"
+            )
+
+            steps = (
+                "1️⃣ JOIN CHANNEL ተጫን።\n"
+                "2️⃣ Channel ተቀላቀል።\n"
+                "3️⃣ I've Joined ተጫን።"
+            )
+
+        else:
+            greeting = (
+                f"👋 ሰላም {name}!\n"
+                "👑 WELCOME TO HUSS VIBE\n\n"
+                "በGroup ውስጥ መጻፍ ከመቻል በፊት "
+                "የHUSS VIBE Channel መቀላቀል ያስፈልጋል።"
+            )
+
+            steps = (
+                "1️⃣ JOIN CHANNEL ተጫን።\n"
+                "2️⃣ Channel ተቀላቀል።\n"
+                "3️⃣ I've Joined ተጫን።"
+            )
+
+        message = (
+            greeting
+            + "\n\n"
+            + steps
+            + "\n\n"
+            + "🔐 Bot አባልነትን በራሱ ያረጋግጣል።"
+        )
+
         keyboard = [
             [
                 InlineKeyboardButton(
@@ -863,17 +1020,23 @@ async def welcome(update, context):
             ],
         ]
 
-        message = (
-            f"👋 ሰላም {member.first_name}!\n\n"
-            "👑 WELCOME TO HUSS VIBE\n\n"
-            "በGroup ውስጥ መጻፍ ከመጀመርህ በፊት "
-            "የHUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
-            "1️⃣ JOIN CHANNEL ተጫን።\n"
-            "2️⃣ Channel ተቀላቀል።\n"
-            "3️⃣ I've Joined ተጫን።\n\n"
-            "🔐 Bot አባልነትህን በራሱ ያረጋግጣል።"
-        )
+        # Send the same gender-neutral female voice to every member.
+        try:
+            voice_data = await get_welcome_voice()
 
+            if voice_data:
+                voice_stream = io.BytesIO(voice_data)
+                voice_stream.name = "welcome_voice.ogg"
+
+                await update.message.reply_voice(
+                    voice=voice_stream,
+                    caption="🎙️ HUSS VIBE WELCOME",
+                )
+
+        except Exception as error:
+            print("Welcome voice sending error:", error)
+
+        # Send personalized text and verification buttons.
         try:
             if IMAGE.exists():
                 with IMAGE.open("rb") as photo:
@@ -1412,3 +1575,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
