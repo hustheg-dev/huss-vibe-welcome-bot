@@ -148,8 +148,11 @@ async def build_invite_text(user, context):
     data = load_community_data()
     record = ensure_user_record(data, user)
     save_community_data(data)
-    bot_info = await context.bot.get_me()
-    invite_link = f"https://t.me/{bot_info.username}?start=ref_{user.id}"
+    bot_username = context.bot.username
+    if not bot_username:
+        bot_info = await context.bot.get_me()
+        bot_username = bot_info.username
+    invite_link = f"https://t.me/{bot_username}?start=ref_{user.id}"
     return (
         f"🔗 የ{record['name']} የግል መጋበዣ ሊንክ\n\n"
         f"{invite_link}\n\n"
@@ -196,8 +199,12 @@ def build_leaderboard_text():
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.effective_user or not update.message:
         return
-    text = await build_invite_text(update.effective_user, context)
-    await update.message.reply_text(text, disable_web_page_preview=True)
+    try:
+        text = await build_invite_text(update.effective_user, context)
+        await update.message.reply_text(text, disable_web_page_preview=True)
+    except Exception as exc:
+        print("Invite command error:", exc)
+        await update.message.reply_text(f"⚠️ የመጋበዣ ሊንክ ስህተት: {exc}")
 
 async def checkin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.effective_user or not update.message:
@@ -216,16 +223,30 @@ async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not query or not query.message:
         return
     action = query.data
-    await query.answer()
-    if action == "comm_invite":
-        text = await build_invite_text(query.from_user, context)
-        await query.message.reply_text(text, disable_web_page_preview=True)
-    elif action == "comm_checkin":
-        text = perform_checkin(query.from_user)
-        await query.message.reply_text(text)
-    elif action == "comm_top":
-        text = build_leaderboard_text()
-        await query.message.reply_text(text)
+    try:
+        await query.answer()
+        if action == "comm_invite":
+            text = await build_invite_text(query.from_user, context)
+            await context.bot.send_message(
+                chat_id=query.message.chat.id,
+                text=text,
+                disable_web_page_preview=True,
+            )
+        elif action == "comm_checkin":
+            text = perform_checkin(query.from_user)
+            await context.bot.send_message(chat_id=query.message.chat.id, text=text)
+        elif action == "comm_top":
+            text = build_leaderboard_text()
+            await context.bot.send_message(chat_id=query.message.chat.id, text=text)
+    except Exception as exc:
+        print("Community callback error:", exc)
+        try:
+            await context.bot.send_message(
+                chat_id=query.message.chat.id,
+                text=f"⚠️ ስህተት ተፈጥሯል: {exc}",
+            )
+        except Exception:
+            pass
 
 # ========================= GEMINI TEXT =========================
 async def ask_gemini(question):
