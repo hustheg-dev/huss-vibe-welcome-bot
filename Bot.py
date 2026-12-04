@@ -494,6 +494,8 @@ def is_announcement_trigger(text):
     return any(w in lowered for w in (
         "ለgroup", "ለግሩፕ", "ለግሩፑ", "ለአባላት", "ለሜምበሮች",
         "መልዕክት አዘጋጅ", "ማስታወቂያ አዘጋጅ",
+        "መልእክት አስተላልፍ", "መልዕክት አስተላልፍ", "መልእክት አስተላለፍ", "መልዕክት አስተላለፍ",
+        "አስተላልፍ", "አስተላለፍ", "መልእክት ላክ", "መልዕክት ላክ",
         "prepare group", "group message", "create announcement", "announcement"
     ))
 
@@ -537,8 +539,9 @@ async def owner_text_message(update, context):
         await update.message.reply_text("🤖 መልዕክቱን እያዘጋጀሁ ነው...")
         draft = await create_group_draft(text, previous)
         if not draft:
-            await update.message.reply_text("⚠️ መልዕክቱን ማዘጋጀት አልተቻለም። እንደገና ሞክር።")
-        elif state == "waiting_edit" and previous_type == "voice":
+            # If Gemini fails, fall back to the owner's exact text so they can still approve & send.
+            draft = text
+        if state == "waiting_edit" and previous_type == "voice":
             await show_voice_draft(update, context, draft)
         else:
             await show_text_draft(update, context, draft)
@@ -546,9 +549,8 @@ async def owner_text_message(update, context):
     if is_announcement_trigger(text):
         context.user_data["draft_state"] = "waiting_idea"
         await update.message.reply_text(
-            "✍️ ምን ዓይነት መልዕክት ላዘጋጅልህ?\n\n"
-            "ሀሳብህንና የሚፈልገውን ቋንቋ ግለጽ።\n"
-            "ምሳሌ፦ ስለ Tello Tasks አባላትን የሚያበረታታ መልዕክት በEnglish አዘጋጅ።\n"
+            "✍️ ወደ ግሩፑ ምን ዓይነት መልዕክት ላስተላልፍልህ?\n\n"
+            "መልዕክቱን ወይም ሀሳብህን ላክልኝ፤ መጀመሪያ አሳይህና ስታረጋግጥልኝ ወደ ግሩፑ እልከዋለሁ።\n"
             "🎙️ ወይም የድምፅ መመሪያ ላክ።"
         )
         return
@@ -562,7 +564,7 @@ async def owner_voice_announcement(update, context, transcript):
     if draft:
         await show_voice_draft(update, context, draft)
     else:
-        await update.message.reply_text("⚠️ ማስታወቂያውን ማዘጋጀት አልተቻለም።")
+        await show_voice_draft(update, context, transcript)
 
 async def draft_callback(update, context):
     query = update.callback_query
@@ -678,9 +680,6 @@ async def welcome(update, context):
             print("Welcome message error:", exc)
 
 # ========================= PSYCHOLOGY-BASED MEMBER ONBOARDING =========================
-# The answers are stored in each Telegram user's own user_data, not shown to others.
-# Members can skip any question. The flow starts only after channel verification.
-
 PSYCHOLOGY_QUESTIONS = {
     1: {
         "text": (
@@ -735,8 +734,6 @@ async def send_psychology_question(chat_id, user_id, step, context):
         reply_markup=InlineKeyboardMarkup(rows),
         parse_mode="Markdown",
     )
-    # Remember the exact active question message. This is more reliable than
-    # relying only on a step counter when Telegram delivers an old callback.
     context.user_data["psy_active_message_id"] = sent.message_id
 
 def build_personal_guidance(answers):
@@ -799,8 +796,6 @@ async def psychology_callback(update, context):
         await query.answer("ይህን የመጀመሪያ መመሪያ አስቀድመህ ጨርሰሃል።")
         return
 
-    # Accept only a click from the currently displayed question. This avoids
-    # false "follow the current question" errors caused by stale step state.
     active_message_id = context.user_data.get("psy_active_message_id")
     if active_message_id is not None and query.message.message_id != active_message_id:
         await query.answer("ይህ የቀድሞ ጥያቄ ነው፤ እባክህ የመጨረሻውን ጥያቄ ተጠቀም።", show_alert=True)
@@ -808,8 +803,6 @@ async def psychology_callback(update, context):
 
     expected = context.user_data.get("psy_step")
     if expected is not None and step != expected:
-        # Recover safely if the active question is valid but the stored counter
-        # was lost or became stale.
         context.user_data["psy_step"] = step
 
     allowed = {value for _, value in PSYCHOLOGY_QUESTIONS[step]["options"]}
@@ -877,21 +870,47 @@ async def verify_member(update, context):
             permissions=permissions(True)
         )
         await query.answer("✅ ተረጋግጧል!")
-        await query.message.reply_text(
-            "🎉 እንኳን ደስ አለህ!\n\n"
-            "✅ የChannel አባልነትህ ተረጋግጧል።\n"
-            "💬 አሁን በHUSS VIBE Group መጻፍ ትችላለህ!\n\n"
-            "👑 WELCOME TO HUSS VIBE!"
-        )
         await query.edit_message_reply_markup(reply_markup=None)
 
+        bot_username = context.bot.username
+        if not bot_username:
+            bot_info = await context.bot.get_me()
+            bot_username = bot_info.username
+
+        # Try sending onboarding questions directly in Private Chat
+        sent_in_private = False
         if not context.user_data.get("psy_done") and not context.user_data.get("psy_step"):
-            context.user_data["psy_step"] = 1
-            await send_psychology_question(
-                chat_id=query.message.chat.id,
-                user_id=target_id,
-                step=1,
-                context=context,
+            try:
+                context.user_data["psy_step"] = 1
+                await send_psychology_question(
+                    chat_id=target_id,
+                    user_id=target_id,
+                    step=1,
+                    context=context,
+                )
+                sent_in_private = True
+            except Exception as exc:
+                print("Private onboarding send error (user hasn't started bot):", exc)
+                context.user_data.pop("psy_step", None)
+
+        if sent_in_private:
+            await query.message.reply_text(
+                "🎉 እንኳን ደስ አለህ!\n\n"
+                "✅ የChannel አባልነትህ ተረጋግጧል።\n"
+                "📩 የመጀመሪያ መመሪያህን በPrivate Chat ልኬልሃለሁ፤ እዚያ ገብተህ ቀጥል!"
+            )
+        else:
+            private_kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton(
+                    "💬 ጥያቄና መመሪያ በPrivate ጀምር",
+                    url=f"https://t.me/{bot_username}?start=psy_start"
+                )]
+            ])
+            await query.message.reply_text(
+                "🎉 እንኳን ደስ አለህ!\n\n"
+                "✅ የChannel አባልነትህ ተረጋግጧል።\n"
+                "👇 የግል መመሪያህን እና ጥያቄዎችህን በPrivate Chat ለመጀመር ከታች ያለውን ቁልፍ ተጫን፦",
+                reply_markup=private_kb
             )
     except Exception as exc:
         print("Membership verification error:", exc)
@@ -975,11 +994,23 @@ async def start(update, context):
                     print("Referrer notification error:", exc)
         save_community_data(data)
 
+        # If the user clicked the Private Onboarding button from the group
+        if context.args and context.args[0] == "psy_start":
+            if not context.user_data.get("psy_done"):
+                context.user_data["psy_step"] = 1
+                await send_psychology_question(
+                    chat_id=update.effective_chat.id,
+                    user_id=user.id,
+                    step=1,
+                    context=context,
+                )
+                return
+
     await update.message.reply_text(
         "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
         "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
         "🎙️ በድምፅ ስታናግረኝ በድምፅ እመልስልሃለሁ።\n"
-        "📝 ለGroup ማስታወቂያ «ለGroup መልዕክት አዘጋጅ» በለኝ።\n"
+        "📝 ለGroup ማስታወቂያ «መልእክት አስተላልፍ» ወይም «ለGroup መልዕክት አዘጋጅ» በለኝ።\n"
         "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
         reply_markup=work_keyboard()
     )
@@ -1025,8 +1056,9 @@ def main():
         & filters.TEXT & ~filters.COMMAND,
         owner_text_message
     ))
-    app.add_handler(MessageHandler(filters.VOICE, handle_voice))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_work_questions))
+    # Voice and Q&A work ONLY in Private Chat so the group stays clean.
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.VOICE, handle_voice))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, answer_work_questions))
     app.add_error_handler(error_handler)
 
     print("HUSS VIBE Assistant Bot is running...")
