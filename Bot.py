@@ -68,7 +68,7 @@ TELEGRAM_LINK = "https://t.me/Hussvibe"
 
 IMAGE = (
     Path(__file__).resolve().parent
-    / "file_0000000030b48243bb3498f60ee6c4eb.png"
+    / "fc68ee937fa797a9dfbdef5d798a8b041d6394cf8157bfeb5b0e77b97dc700b7.png"
 )
 
 # =========================================================
