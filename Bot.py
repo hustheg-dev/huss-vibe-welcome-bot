@@ -151,11 +151,11 @@ async def build_invite_text(user, context):
     bot_info = await context.bot.get_me()
     invite_link = f"https://t.me/{bot_info.username}?start=ref_{user.id}"
     return (
-        f"🔗 **የ{record['name']} የግል መጋበዣ ሊንክ**\n\n"
+        f"🔗 የ{record['name']} የግል መጋበዣ ሊንክ\n\n"
         f"{invite_link}\n\n"
-        f"👥 የጋበዝካቸው ሰዎች፦ **{record['referrals']}**\n"
-        f"⭐ ጠቅላላ ነጥብህ፦ **{record['points']}**\n\n"
-        "💡 ይህን ሊንክ ለጓደኞችህ ላክላቸው! አዲስ ሰው በሊንክህ ሲገባ **+10 ነጥብ** ታገኛለህ።"
+        f"👥 የጋበዝካቸው ሰዎች፦ {record['referrals']}\n"
+        f"⭐ ጠቅላላ ነጥብህ፦ {record['points']}\n\n"
+        "💡 ይህን ሊንክ ለጓደኞችህ ላክላቸው! አዲስ ሰው በሊንክህ ሲገባ +10 ነጥብ ታገኛለህ።"
     )
 
 def perform_checkin(user):
@@ -165,7 +165,7 @@ def perform_checkin(user):
     if record.get("last_checkin") == today:
         return (
             f"✅ {record['name']}፣ የዛሬን ዕለታዊ Check-in አስቀድመህ አድርገሃል!\n"
-            f"⭐ ጠቅላላ ነጥብህ፦ **{record['points']}**\n"
+            f"⭐ ጠቅላላ ነጥብህ፦ {record['points']}\n"
             "ነገ እንደገና ተመልሰህ +5 ነጥብ ውሰድ!"
         )
     record["last_checkin"] = today
@@ -173,8 +173,8 @@ def perform_checkin(user):
     save_community_data(data)
     return (
         f"🎉 እንኳን ደስ አለህ {record['name']}!\n"
-        "🎁 የዛሬን **+5 ነጥብ** አግኝተሃል።\n"
-        f"⭐ ጠቅላላ ነጥብህ፦ **{record['points']}**"
+        "🎁 የዛሬን +5 ነጥብ አግኝተሃል።\n"
+        f"⭐ ጠቅላላ ነጥብህ፦ {record['points']}"
     )
 
 def build_leaderboard_text():
@@ -185,10 +185,10 @@ def build_leaderboard_text():
     users.sort(key=lambda u: (u.get("points", 0), u.get("referrals", 0)), reverse=True)
     top_users = users[:5]
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
-    lines = ["🏆 **የHUSS VIBE ምርጥ 5 ተሳታፊዎች**\n"]
+    lines = ["🏆 የHUSS VIBE ምርጥ 5 ተሳታፊዎች\n"]
     for idx, u in enumerate(top_users):
         lines.append(
-            f"{medals[idx]} **{u['name']}** — ⭐ {u.get('points', 0)} ነጥብ (👥 {u.get('referrals', 0)} ግብዣ)"
+            f"{medals[idx]} {u['name']} — ⭐ {u.get('points', 0)} ነጥብ (👥 {u.get('referrals', 0)} ግብዣ)"
         )
     lines.append("\n🔥 ጓደኞችህን በመጋበዝ እና በየቀኑ Check-in በማድረግ ዝርዝሩ ውስጥ ግባ!")
     return "\n".join(lines)
@@ -197,19 +197,19 @@ async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.effective_user or not update.message:
         return
     text = await build_invite_text(update.effective_user, context)
-    await update.message.reply_text(text, parse_mode="Markdown", disable_web_page_preview=True)
+    await update.message.reply_text(text, disable_web_page_preview=True)
 
 async def checkin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.effective_user or not update.message:
         return
     text = perform_checkin(update.effective_user)
-    await update.message.reply_text(text, parse_mode="Markdown")
+    await update.message.reply_text(text)
 
 async def top_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
     text = build_leaderboard_text()
-    await update.message.reply_text(text, parse_mode="Markdown")
+    await update.message.reply_text(text)
 
 async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -219,13 +219,13 @@ async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.answer()
     if action == "comm_invite":
         text = await build_invite_text(query.from_user, context)
-        await query.message.reply_text(text, parse_mode="Markdown", disable_web_page_preview=True)
+        await query.message.reply_text(text, disable_web_page_preview=True)
     elif action == "comm_checkin":
         text = perform_checkin(query.from_user)
-        await query.message.reply_text(text, parse_mode="Markdown")
+        await query.message.reply_text(text)
     elif action == "comm_top":
         text = build_leaderboard_text()
-        await query.message.reply_text(text, parse_mode="Markdown")
+        await query.message.reply_text(text)
 
 # ========================= GEMINI TEXT =========================
 async def ask_gemini(question):
@@ -946,10 +946,9 @@ async def start(update, context):
                     await context.bot.send_message(
                         chat_id=int(referrer_id),
                         text=(
-                            f"🎉 እንኳን ደስ አለህ! **{record['name']}** በአንተ መጋበዣ ሊንክ ተቀላቅሏል!\n"
-                            f"⭐ **+10 ነጥብ** አግኝተሃል። ጠቅላላ ነጥብህ፦ **{data['users'][referrer_id]['points']}**"
+                            f"🎉 እንኳን ደስ አለህ! {record['name']} በአንተ መጋበዣ ሊንክ ተቀላቅሏል!\n"
+                            f"⭐ +10 ነጥብ አግኝተሃል። ጠቅላላ ነጥብህ፦ {data['users'][referrer_id]['points']}"
                         ),
-                        parse_mode="Markdown",
                     )
                 except Exception as exc:
                     print("Referrer notification error:", exc)
