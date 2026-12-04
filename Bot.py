@@ -907,4 +907,110 @@ async def handle_voice(update, context):
         if owner_private:
             state = context.user_data.get("draft_state")
             if state in ("waiting_idea", "waiting_edit") or is_announcement_trigger(transcript):
-                await
+                await owner_voice_announcement(update, context, transcript)
+                return
+        answer = get_work_answer(transcript)
+        if answer is None:
+            answer = await ask_gemini(transcript)
+        try:
+            audio = await generate_voice_audio(answer)
+            stream = io.BytesIO(audio)
+            stream.name = "huss_vibe_reply.ogg"
+            await update.message.reply_voice(
+                voice=stream, caption="🎙️ HUSS VIBE Assistant"
+            )
+        except Exception as exc:
+            print("Reply TTS error:", exc)
+            await update.message.reply_text(
+                "📝 የድምፅ አገልግሎቱ አሁን ችግር ስላለ በጽሑፍ እመልስልሃለሁ።\n\n" + answer,
+                reply_markup=work_keyboard()
+            )
+    except Exception as exc:
+        print("Voice processing error:", exc)
+        await update.message.reply_text("⚠️ የድምፅ መልዕክቱን ማስተናገድ አልተቻለም። እንደገና ሞክር።")
+
+# ========================= START / ERRORS / MAIN =========================
+async def start(update, context):
+    user = update.effective_user
+    if user:
+        data = load_community_data()
+        is_new = str(user.id) not in data["users"]
+        record = ensure_user_record(data, user)
+        if is_new and context.args and context.args[0].startswith("ref_"):
+            referrer_id = context.args[0][4:]
+            if referrer_id.isdigit() and referrer_id != str(user.id) and referrer_id in data["users"]:
+                record["referred_by"] = referrer_id
+                data["users"][referrer_id]["referrals"] += 1
+                data["users"][referrer_id]["points"] += 10
+                try:
+                    await context.bot.send_message(
+                        chat_id=int(referrer_id),
+                        text=(
+                            f"🎉 እንኳን ደስ አለህ! **{record['name']}** በአንተ መጋበዣ ሊንክ ተቀላቅሏል!\n"
+                            f"⭐ **+10 ነጥብ** አግኝተሃል። ጠቅላላ ነጥብህ፦ **{data['users'][referrer_id]['points']}**"
+                        ),
+                        parse_mode="Markdown",
+                    )
+                except Exception as exc:
+                    print("Referrer notification error:", exc)
+        save_community_data(data)
+
+    await update.message.reply_text(
+        "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
+        "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
+        "🎙️ በድምፅ ስታናግረኝ በድምፅ እመልስልሃለሁ።\n"
+        "📝 ለGroup ማስታወቂያ «ለGroup መልዕክት አዘጋጅ» በለኝ።\n"
+        "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
+        reply_markup=work_keyboard()
+    )
+
+async def error_handler(update, context):
+    print("Telegram application error:", context.error)
+
+def main():
+    if not TOKEN:
+        raise RuntimeError("BOT_TOKEN is missing from environment variables")
+    if not GEMINI_API_KEY:
+        print("WARNING: GEMINI_API_KEY is missing; Gemini features are disabled.")
+    if not OWNER_ID:
+        raise RuntimeError("OWNER_ID is missing from environment variables")
+    if not GROUP_ID:
+        raise RuntimeError("GROUP_ID is missing from environment variables")
+
+    app = (
+        Application.builder()
+        .token(TOKEN)
+        .post_init(post_init)
+        .connect_timeout(30)
+        .read_timeout(60)
+        .write_timeout(60)
+        .pool_timeout(30)
+        .build()
+    )
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("id", get_ids))
+    app.add_handler(CommandHandler("invite", invite_command))
+    app.add_handler(CommandHandler("checkin", checkin_command))
+    app.add_handler(CommandHandler("top", top_command))
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
+    app.add_handler(CallbackQueryHandler(verify_member, pattern=r"^verify:\d+$"))
+    app.add_handler(CallbackQueryHandler(psychology_callback, pattern=r"^psy:"))
+    app.add_handler(CallbackQueryHandler(draft_callback, pattern=r"^draft_(approve|edit|cancel)$"))
+    app.add_handler(CallbackQueryHandler(community_callback, pattern=r"^comm_(invite|checkin|top)$"))
+
+    # Owner's private messages are handled before the general text handler.
+    app.add_handler(MessageHandler(
+        filters.ChatType.PRIVATE & filters.User(user_id=OWNER_ID)
+        & filters.TEXT & ~filters.COMMAND,
+        owner_text_message
+    ))
+    app.add_handler(MessageHandler(filters.VOICE, handle_voice))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_work_questions))
+    app.add_error_handler(error_handler)
+
+    print("HUSS VIBE Assistant Bot is running...")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
