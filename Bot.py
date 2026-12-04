@@ -586,12 +586,15 @@ async def send_psychology_question(chat_id, user_id, step, context):
     rows.append([
         InlineKeyboardButton("⏭️ ይህን ጥያቄ ዝለል", callback_data=f"psy:{step}:{user_id}:skip")
     ])
-    await context.bot.send_message(
+    sent = await context.bot.send_message(
         chat_id=chat_id,
         text=question["text"],
         reply_markup=InlineKeyboardMarkup(rows),
         parse_mode="Markdown",
     )
+    # Remember the exact active question message. This is more reliable than
+    # relying only on a step counter when Telegram delivers an old callback.
+    context.user_data["psy_active_message_id"] = sent.message_id
 
 def build_personal_guidance(answers):
     goal = answers.get("goal", "skill")
@@ -653,10 +656,18 @@ async def psychology_callback(update, context):
         await query.answer("ይህን የመጀመሪያ መመሪያ አስቀድመህ ጨርሰሃል።")
         return
 
-    expected = context.user_data.get("psy_step", 1)
-    if step != expected:
-        await query.answer("እባክህ የአሁኑን ጥያቄ ተከተል።", show_alert=True)
+    # Accept only a click from the currently displayed question. This avoids
+    # false "follow the current question" errors caused by stale step state.
+    active_message_id = context.user_data.get("psy_active_message_id")
+    if active_message_id is not None and query.message.message_id != active_message_id:
+        await query.answer("ይህ የቀድሞ ጥያቄ ነው፤ እባክህ የመጨረሻውን ጥያቄ ተጠቀም።", show_alert=True)
         return
+
+    expected = context.user_data.get("psy_step")
+    if expected is not None and step != expected:
+        # Recover safely if the active question is valid but the stored counter
+        # was lost or became stale.
+        context.user_data["psy_step"] = step
 
     allowed = {value for _, value in PSYCHOLOGY_QUESTIONS[step]["options"]}
     if choice != "skip" and choice not in allowed:
@@ -686,6 +697,7 @@ async def psychology_callback(update, context):
 
     context.user_data["psy_done"] = True
     context.user_data.pop("psy_step", None)
+    context.user_data.pop("psy_active_message_id", None)
     await context.bot.send_message(
         chat_id=query.message.chat.id,
         text=build_personal_guidance(answers),
