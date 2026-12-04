@@ -1,4 +1,3 @@
-
 import os
 import io
 import asyncio
@@ -28,7 +27,7 @@ GROUP_ID = int(os.getenv("GROUP_ID", "0"))
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AUDIO_MODEL = "gemini-3.8-flash-tts"
-VOICE_NAME = "Aoede"  # Female-sounding Gemini voice
+VOICE_NAME = "Aoede"
 
 CHANNEL = "@Hussvibe01"
 CHANNEL_LINK = "https://t.me/Hussvibe01"
@@ -535,6 +534,168 @@ async def welcome(update, context):
         except Exception as exc:
             print("Welcome message error:", exc)
 
+# ========================= PSYCHOLOGY-BASED MEMBER ONBOARDING =========================
+# The answers are stored in each Telegram user's own user_data, not shown to others.
+# Members can skip any question. The flow starts only after channel verification.
+
+PSYCHOLOGY_QUESTIONS = {
+    1: {
+        "text": (
+            "🧭 **እራስህን በተሻለ ለማወቅ — 1/3**\n\n"
+            "በHUSS VIBE ውስጥ በዋናነት ምን ማግኘት ትፈልጋለህ?"
+        ),
+        "options": [
+            ("ዲጂታል ክህሎት መማር", "skill"),
+            ("የOnline Work እድሎችን ማወቅ", "work"),
+            ("AI Tools መጠቀም መማር", "ai"),
+            ("ከማህበረሰቡ ጋር ማደግ", "community"),
+        ],
+    },
+    2: {
+        "text": (
+            "🔎 **የሚያግድህን ነገር እንለይ — 2/3**\n\n"
+            "አሁን ወደ ግብህ እንዳትሄድ በብዛት የሚያስቸግርህ ምንድነው?"
+        ),
+        "options": [
+            ("ትክክለኛ መረጃ ማጣት", "information"),
+            ("ልምድ ወይም ክህሎት ማጣት", "experience"),
+            ("ጊዜ ማጣት", "time"),
+            ("ከየት እንደምጀምር አለማወቅ", "direction"),
+        ],
+    },
+    3: {
+        "text": (
+            "🚀 **ትንሽ እርምጃ ወደ ፊት — 3/3**\n\n"
+            "ዛሬ ለራስህ ምን ትንሽ እርምጃ ለመውሰድ ዝግጁ ነህ?"
+        ),
+        "options": [
+            ("10 ደቂቃ ለመማር መመደብ", "learn10"),
+            ("አንድ መመሪያ ማንበብ", "read"),
+            ("አንድ ጥያቄ መጠየቅ", "ask"),
+            ("የሚገኙትን እድሎች መመርመር", "explore"),
+        ],
+    },
+}
+
+async def send_psychology_question(chat_id, user_id, step, context):
+    question = PSYCHOLOGY_QUESTIONS[step]
+    rows = [
+        [InlineKeyboardButton(label, callback_data=f"psy:{step}:{user_id}:{value}")]
+        for label, value in question["options"]
+    ]
+    rows.append([
+        InlineKeyboardButton("⏭️ ይህን ጥያቄ ዝለል", callback_data=f"psy:{step}:{user_id}:skip")
+    ])
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=question["text"],
+        reply_markup=InlineKeyboardMarkup(rows),
+        parse_mode="Markdown",
+    )
+
+def build_personal_guidance(answers):
+    goal = answers.get("goal", "skill")
+    obstacle = answers.get("obstacle", "direction")
+    action = answers.get("action", "learn10")
+
+    goal_text = {
+        "skill": "ዲጂታል ክህሎት መማር ከፈለግህ፣ አንድ ክህሎት መርጠህ በትንሽ ልምምድ ጀምር።",
+        "work": "የOnline Work እድሎችን ስትመረምር፣ የእያንዳንዱን መመሪያና ሁኔታ በጥንቃቄ አንብብ።",
+        "ai": "AI Tools ለመማር፣ አንድ መሳሪያ መርጠህ ቀላል ፕሮጀክት ላይ ሞክረው።",
+        "community": "ከማህበረሰቡ ጋር ለማደግ፣ ጥያቄ ጠይቅ፣ የተማርከውን አጋራ፣ ከሌሎችም ተማር።",
+    }.get(goal, "በአንድ ግልጽ ግብ ላይ ትኩረት አድርግ።")
+
+    obstacle_text = {
+        "information": "መረጃ ሲያስፈልግህ ከታመነ ምንጭ ፈልግ፤ ያልተረጋገጠ ተስፋ አትመን።",
+        "experience": "ልምድ በተደጋጋሚ ሙከራ ይገኛል፤ ቀላል ተግባር ጀምርና ቀስ በቀስ አሻሽል።",
+        "time": "ጊዜ ካነሰህ፣ በቀን 10 ደቂቃ ብቻ በቋሚነት መመደብ ሊረዳህ ይችላል።",
+        "direction": "ከየት እንደምትጀምር ካላወቅህ፣ አንድ ግብ ምረጥና ቀጣዩን ትንሽ እርምጃ ብቻ አቅድ።",
+    }.get(obstacle, "ችግሩን በትንሽ ክፍሎች ከፋፍለህ መፍታት ጀምር።")
+
+    action_text = {
+        "learn10": "ዛሬ 10 ደቂቃ ለመማር መመደብህ ጥሩ መነሻ ነው።",
+        "read": "ዛሬ አንድ መመሪያ ማንበብህ ጥሩ መነሻ ነው።",
+        "ask": "ዛሬ አንድ ጥያቄ መጠየቅህ ጥሩ መነሻ ነው።",
+        "explore": "ዛሬ ያሉትን እድሎች በጥንቃቄ መመርመርህ ጥሩ መነሻ ነው።",
+    }.get(action, "ትንሽ እርምጃ መውሰድህ ጥሩ መነሻ ነው።")
+
+    return (
+        "🌱 **የHUSS VIBE የመጀመሪያ መመሪያህ**\n\n"
+        + goal_text + "\n\n"
+        + obstacle_text + "\n\n"
+        + action_text + "\n\n"
+        "💡 **ለማስታወስ:** ትልቅ ውጤት በትንሽ፣ በተደጋጋሚ እርምጃዎች ሊገነባ ይችላል። "
+        "ገቢ ወይም ውጤት ዋስትና የለውም፤ እድሎችንና ደንቦችን ራስህ አረጋግጥ።\n\n"
+        "👑 እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጣህ!"
+    )
+
+async def psychology_callback(update, context):
+    query = update.callback_query
+    if not query or not query.message:
+        return
+    try:
+        _, step_text, user_text, choice = query.data.split(":", 3)
+        step = int(step_text)
+        target_id = int(user_text)
+    except (ValueError, IndexError):
+        await query.answer("ይህ ምርጫ ትክክል አይደለም።", show_alert=True)
+        return
+
+    if query.from_user.id != target_id:
+        await query.answer("ይህ ጥያቄ ለሌላ አባል ነው።", show_alert=True)
+        return
+
+    if step not in (1, 2, 3):
+        await query.answer("የጥያቄው ቁጥር ትክክል አይደለም።", show_alert=True)
+        return
+
+    if context.user_data.get("psy_done"):
+        await query.answer("ይህን የመጀመሪያ መመሪያ አስቀድመህ ጨርሰሃል።")
+        return
+
+    expected = context.user_data.get("psy_step", 1)
+    if step != expected:
+        await query.answer("እባክህ የአሁኑን ጥያቄ ተከተል።", show_alert=True)
+        return
+
+    allowed = {value for _, value in PSYCHOLOGY_QUESTIONS[step]["options"]}
+    if choice != "skip" and choice not in allowed:
+        await query.answer("የተመረጠው ምላሽ አልተቀበለም።", show_alert=True)
+        return
+
+    answers = context.user_data.setdefault("psy_answers", {})
+    answer_key = {1: "goal", 2: "obstacle", 3: "action"}[step]
+    if choice != "skip":
+        answers[answer_key] = choice
+
+    await query.answer("ምርጫህ ተቀብሏል።")
+    try:
+        await query.edit_message_reply_markup(reply_markup=None)
+    except Exception as exc:
+        print("Psychology keyboard update error:", exc)
+
+    if step < 3:
+        context.user_data["psy_step"] = step + 1
+        await send_psychology_question(
+            chat_id=query.message.chat.id,
+            user_id=target_id,
+            step=step + 1,
+            context=context,
+        )
+        return
+
+    context.user_data["psy_done"] = True
+    context.user_data.pop("psy_step", None)
+    await context.bot.send_message(
+        chat_id=query.message.chat.id,
+        text=build_personal_guidance(answers),
+        reply_markup=work_keyboard(),
+        parse_mode="Markdown",
+        disable_web_page_preview=True,
+    )
+    context.user_data.pop("psy_answers", None)
+
+# ========================= CHANNEL VERIFICATION =========================
 async def verify_member(update, context):
     query = update.callback_query
     if not query or not query.message:
@@ -568,6 +729,15 @@ async def verify_member(update, context):
             "👑 WELCOME TO HUSS VIBE!"
         )
         await query.edit_message_reply_markup(reply_markup=None)
+
+        if not context.user_data.get("psy_done") and not context.user_data.get("psy_step"):
+            context.user_data["psy_step"] = 1
+            await send_psychology_question(
+                chat_id=query.message.chat.id,
+                user_id=target_id,
+                step=1,
+                context=context,
+            )
     except Exception as exc:
         print("Membership verification error:", exc)
         try:
@@ -664,6 +834,7 @@ def main():
     app.add_handler(CommandHandler("id", get_ids))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(CallbackQueryHandler(verify_member, pattern=r"^verify:\d+$"))
+    app.add_handler(CallbackQueryHandler(psychology_callback, pattern=r"^psy:"))
     app.add_handler(CallbackQueryHandler(draft_callback, pattern=r"^draft_(approve|edit|cancel)$"))
 
     # Owner's private messages are handled before the general text handler.
