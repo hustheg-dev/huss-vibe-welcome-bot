@@ -32,6 +32,9 @@ from telegram.ext import (
 TOKEN = os.environ.get("BOT_TOKEN")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
+OWNER_ID = int(os.environ.get("OWNER_ID", "0"))
+GROUP_ID = int(os.environ.get("GROUP_ID", "0"))
+
 GEMINI_CLIENT = (
     genai.Client(api_key=GEMINI_API_KEY)
     if GEMINI_API_KEY else None
@@ -130,6 +133,64 @@ def work_keyboard():
             )
         ],
     ])
+
+
+# =========================================================
+# GET TELEGRAM IDS
+# =========================================================
+
+async def get_ids(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    if not update.message:
+        return
+
+    await update.message.reply_text(
+        f"Your Telegram ID: {update.effective_user.id}\n"
+        f"Chat ID: {update.effective_chat.id}"
+    )
+
+
+# =========================================================
+# PRIVATE MESSAGE TO GROUP
+# =========================================================
+
+async def admin_broadcast(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    if not update.message:
+        return
+
+    if update.effective_user.id != OWNER_ID:
+        return
+
+    if not GROUP_ID:
+        await update.message.reply_text(
+            "⚠️ GROUP_ID አልተዘጋጀም።"
+        )
+        return
+
+    try:
+        await context.bot.copy_message(
+            chat_id=GROUP_ID,
+            from_chat_id=update.effective_chat.id,
+            message_id=update.message.message_id,
+        )
+
+        await update.message.reply_text(
+            "✅ መልዕክትህ ወደ HUSS VIBE Group ተልኳል።"
+        )
+
+    except Exception as error:
+        print("Broadcast error:", error)
+
+        await update.message.reply_text(
+            "⚠️ መልዕክቱን ወደ Group መላክ አልተቻለም። "
+            "Bot በGroup ውስጥ መሆኑንና የGROUP_ID "
+            "ትክክለኛነትን አረጋግጥ።"
+        )
 
 
 # =========================================================
@@ -376,7 +437,6 @@ IMPORTANT RULES:
 def get_work_answer(user_text):
     text = user_text.lower().strip()
 
-    # TASKS AND MOTIVATION
     if any(word in text for word in [
         "task", "tasks", "ታስክ", "ታስኮች",
         "ተስፋ", "አትቁረጥ", "አልችልም",
@@ -397,7 +457,6 @@ def get_work_answer(user_text):
             "💬 ለእርዳታ @Hussvibe"
         )
 
-    # REGISTRATION AND DOWNLOAD
     if any(word in text for word in [
         "አውርድ", "አፕ", "app", "download",
         "register", "registration", "መመዝገብ",
@@ -414,7 +473,6 @@ def get_work_answer(user_text):
             "⚠️ ምዝገባህ በትክክል መፈጸሙን አረጋግጥ።"
         )
 
-    # EARNINGS AND POINTS
     if any(word in text for word in [
         "ገቢ", "ገንዘብ", "ብር", "ክፍያ",
         "earn", "earning", "money", "payment",
@@ -429,7 +487,6 @@ def get_work_answer(user_text):
             "ለተጨማሪ መመሪያ @Hussvibe አግኝ።"
         )
 
-    # AFTER REGISTRATION
     if any(word in text for word in [
         "ተመዝግቤ", "ተመዝግቤያለሁ",
         "registered", "after registration",
@@ -444,7 +501,6 @@ def get_work_answer(user_text):
             "የሚቀጥለውን እርምጃ እመራሃለሁ።"
         )
 
-    # CONTACT
     if any(word in text for word in [
         "አግኝ", "contact", "telegram",
         "ማነጋገር", "ልናገር", "አንተን",
@@ -455,7 +511,6 @@ def get_work_answer(user_text):
             "ጥያቄህን በቀጥታ ላክልኝ።"
         )
 
-    # TELLO INTRODUCTION
     if any(word in text for word in [
         "tello ምን", "ምንድነው ቴሎ",
         "what is tello", "tell me about tello",
@@ -470,7 +525,6 @@ def get_work_answer(user_text):
             "ለመጀመር ከታች ያለውን ሊንክ ተጠቀም።"
         )
 
-    # HOW TO START WORKING
     if any(word in text for word in [
         "ስራ", "ሥራ", "work", "job", "ጀምር",
         "መጀመር", "እጀምራለሁ", "እሰራለሁ",
@@ -542,7 +596,6 @@ async def handle_voice(
         return
 
     try:
-        # Show recording action, but do not stop if it fails.
         try:
             await context.bot.send_chat_action(
                 chat_id=update.effective_chat.id,
@@ -561,7 +614,6 @@ async def handle_voice(
                 "reply.ogg",
             )
 
-            # Download user's voice message.
             await voice_file.download_to_drive(input_path)
 
             with open(input_path, "rb") as audio_file:
@@ -572,7 +624,6 @@ async def handle_voice(
                 mime_type="audio/ogg",
             )
 
-            # STEP 1: TRANSCRIBE THE USER'S VOICE.
             transcription_response = await gemini_request(
                 lambda: GEMINI_CLIENT.aio.models.generate_content(
                     model=GEMINI_MODEL,
@@ -600,7 +651,6 @@ async def handle_voice(
             transcript = transcript.strip()
             print("Voice transcription:", transcript)
 
-            # STEP 2: CREATE A REAL ANSWER.
             answer = get_work_answer(transcript)
 
             if answer is None:
@@ -612,7 +662,6 @@ async def handle_voice(
                 )
                 return
 
-            # STEP 3: GENERATE SPEECH WITH AOEDE VOICE.
             tts_response = await gemini_request(
                 lambda: GEMINI_CLIENT.aio.models.generate_content(
                     model=AUDIO_MODEL,
@@ -636,8 +685,7 @@ async def handle_voice(
 
             if tts_response.candidates:
                 for part in (
-                    tts_response.candidates[0]
-                    .content.parts
+                    tts_response.candidates[0].content.parts
                 ):
                     if part.inline_data and part.inline_data.data:
                         audio_data = part.inline_data.data
@@ -648,11 +696,9 @@ async def handle_voice(
                     "Gemini did not return audio data"
                 )
 
-            # Save generated WAV audio.
             with open(output_path, "wb") as audio_file:
                 audio_file.write(audio_data)
 
-            # STEP 4: CONVERT WAV TO TELEGRAM OGG/OPUS.
             ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
 
             conversion = subprocess.run(
@@ -672,9 +718,9 @@ async def handle_voice(
                 text=True,
             )
 
-            # Send voice note if conversion succeeds.
-            if conversion.returncode == 0 and os.path.exists(
-                telegram_voice_path
+            if (
+                conversion.returncode == 0
+                and os.path.exists(telegram_voice_path)
             ):
                 with open(telegram_voice_path, "rb") as voice:
                     await update.message.reply_voice(
@@ -683,7 +729,6 @@ async def handle_voice(
                     )
 
             else:
-                # Fallback: send WAV as an audio file.
                 print(
                     "OPUS conversion failed:",
                     conversion.stderr[-1000:],
@@ -769,10 +814,11 @@ def main():
         .build()
     )
 
-    app.add_handler(
-        CommandHandler("start", start)
-    )
+    # Commands
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("id", get_ids))
 
+    # Welcome and channel verification
     app.add_handler(
         MessageHandler(
             filters.StatusUpdate.NEW_CHAT_MEMBERS,
@@ -787,6 +833,18 @@ def main():
         )
     )
 
+    # Owner private messages are copied to the group.
+    # This handler must come before voice and text handlers.
+    app.add_handler(
+        MessageHandler(
+            filters.ChatType.PRIVATE
+            & filters.User(user_id=OWNER_ID)
+            & ~filters.COMMAND,
+            admin_broadcast,
+        )
+    )
+
+    # Voice messages
     app.add_handler(
         MessageHandler(
             filters.VOICE,
@@ -794,6 +852,7 @@ def main():
         )
     )
 
+    # Text messages
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -804,7 +863,6 @@ def main():
     app.add_error_handler(error_handler)
 
     print("HUSS VIBE Assistant Bot is running...")
-
     app.run_polling()
 
 
