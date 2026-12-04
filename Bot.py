@@ -37,14 +37,35 @@ CONTACT_LINK = "https://t.me/Hussvibe"
 
 BASE_DIR = Path(__file__).resolve().parent
 IMAGE = BASE_DIR / "file_0000000030b48243bb3498f60ee6c4eb.png"
-WELCOME_VOICE_FILE = BASE_DIR / "welcome_voice.ogg"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
-WELCOME_VOICE_TEXT = (
-    "ሰላም! ወደ HUSS VIBE እንኳን በደህና መጡ። "
-    "የHUSS VIBE Channel ተቀላቀሉ። ከዚያም I've Joined "
-    "የሚለውን ቁልፍ በመጫን አባልነታችሁን ያረጋግጡ። "
-    "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆዩ!"
-)
+
+WELCOME_VOICE_FILES = {
+    "male": BASE_DIR / "welcome_voice_male.ogg",
+    "female": BASE_DIR / "welcome_voice_female.ogg",
+    "neutral": BASE_DIR / "welcome_voice_neutral.ogg",
+}
+WELCOME_VOICE_TEXTS = {
+    "male": (
+        "ሰላም ወንድሜ! ወደ HUSS VIBE እንኳን በደህና መጣህ። "
+        "የHUSS VIBE Channel ተቀላቀል። ከዚያም I've Joined "
+        "የሚለውን ቁልፍ በመጫን አባልነትህን አረጋግጥ። "
+        "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆይ!"
+    ),
+    "female": (
+        "ሰላም እህቴ! ወደ HUSS VIBE እንኳን በደህና መጣሽ። "
+        "የHUSS VIBE Channel ተቀላቀዪ። ከዚያም I've Joined "
+        "የሚለውን ቁልፍ በመጫን አባልነትሽን አረጋግጪ። "
+        "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆዪ!"
+    ),
+    "neutral": (
+        "ሰላም! ወደ HUSS VIBE እንኳን በደህና መጡ። "
+        "የHUSS VIBE Channel ተቀላቀሉ። ከዚያም I've Joined "
+        "የሚለውን ቁልፍ በመጫን አባልነታችሁን ያረጋግጡ። "
+        "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆዩ!"
+    ),
+}
+GENDER_CACHE = {}
+
 ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
 
 GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
@@ -539,7 +560,6 @@ async def owner_text_message(update, context):
         await update.message.reply_text("🤖 መልዕክቱን እያዘጋጀሁ ነው...")
         draft = await create_group_draft(text, previous)
         if not draft:
-            # If Gemini fails, fall back to the owner's exact text so they can still approve & send.
             draft = text
         if state == "waiting_edit" and previous_type == "voice":
             await show_voice_draft(update, context, draft)
@@ -615,21 +635,58 @@ async def draft_callback(update, context):
             print("Broadcast send error:", exc)
             await query.answer("መላክ አልተቻለም። Bot በGroup ውስጥ ፈቃድ እንዳለው ፈትሽ።", show_alert=True)
 
-# ========================= WELCOME / CHANNEL VERIFICATION =========================
-async def get_welcome_voice():
-    if WELCOME_VOICE_FILE.exists():
+# ========================= WELCOME / GENDER-BASED CACHED VOICE =========================
+async def detect_gender(first_name):
+    if not first_name:
+        return "neutral"
+    key = first_name.strip().lower()
+    if not key:
+        return "neutral"
+    if key in GENDER_CACHE:
+        return GENDER_CACHE[key]
+    if not GEMINI_CLIENT:
+        return "neutral"
+    try:
+        result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=(
+                f"Determine if the first name '{first_name}' (which may be Ethiopian/Amharic, "
+                "Arabic, or international) is typically male, female, or neutral/unknown. "
+                "Reply with ONLY one word: male, female, or neutral."
+            ),
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=10),
+        ))
+        ans = (result.text or "").strip().lower()
+        if "female" in ans:
+            gender = "female"
+        elif "male" in ans:
+            gender = "male"
+        else:
+            gender = "neutral"
+        GENDER_CACHE[key] = gender
+        return gender
+    except Exception as exc:
+        print("Gender detection error:", exc)
+        return "neutral"
+
+async def get_welcome_voice(gender="neutral"):
+    if gender not in WELCOME_VOICE_FILES:
+        gender = "neutral"
+    voice_file = WELCOME_VOICE_FILES[gender]
+    # Reuse the cached first recording without generating a new one
+    if voice_file.exists():
         try:
-            return WELCOME_VOICE_FILE.read_bytes()
+            return voice_file.read_bytes()
         except Exception as exc:
-            print("Cached welcome audio read error:", exc)
+            print(f"Cached welcome audio read error ({gender}):", exc)
     if not TTS_CLIENT:
         return None
     try:
-        audio = await generate_voice_audio(WELCOME_VOICE_TEXT)
-        WELCOME_VOICE_FILE.write_bytes(audio)
+        audio = await generate_voice_audio(WELCOME_VOICE_TEXTS[gender])
+        voice_file.write_bytes(audio)
         return audio
     except Exception as exc:
-        print("Welcome TTS error:", exc)
+        print(f"Welcome TTS error ({gender}):", exc)
         return None
 
 async def welcome(update, context):
@@ -647,6 +704,7 @@ async def welcome(update, context):
             print("Member restriction error:", exc)
             continue
         name = user.first_name or "Friend"
+        gender = await detect_gender(user.first_name)
         text = (
             f"👋 ሰላም {name}!\n"
             "👑 WELCOME TO HUSS VIBE\n\n"
@@ -661,10 +719,10 @@ async def welcome(update, context):
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
         ])
         try:
-            audio = await get_welcome_voice()
+            audio = await get_welcome_voice(gender)
             if audio:
                 stream = io.BytesIO(audio)
-                stream.name = "welcome_voice.ogg"
+                stream.name = f"welcome_voice_{gender}.ogg"
                 await update.message.reply_voice(voice=stream, caption="🎙️ HUSS VIBE WELCOME")
         except Exception as exc:
             print("Welcome voice send error:", exc)
@@ -877,7 +935,6 @@ async def verify_member(update, context):
             bot_info = await context.bot.get_me()
             bot_username = bot_info.username
 
-        # Try sending onboarding questions directly in Private Chat
         sent_in_private = False
         if not context.user_data.get("psy_done") and not context.user_data.get("psy_step"):
             try:
@@ -994,7 +1051,6 @@ async def start(update, context):
                     print("Referrer notification error:", exc)
         save_community_data(data)
 
-        # If the user clicked the Private Onboarding button from the group
         if context.args and context.args[0] == "psy_start":
             if not context.user_data.get("psy_done"):
                 context.user_data["psy_step"] = 1
