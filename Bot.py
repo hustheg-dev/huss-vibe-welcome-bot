@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 import io
 from pathlib import Path
+from datetime import time
+from zoneinfo import ZoneInfo
 
 import imageio_ffmpeg
 
@@ -42,7 +44,6 @@ GEMINI_CLIENT = (
     if GEMINI_API_KEY else None
 )
 
-# TTS uses the v1beta API.
 TTS_CLIENT = (
     genai.Client(
         api_key=GEMINI_API_KEY,
@@ -70,6 +71,9 @@ IMAGE = (
     / "file_0000000030b48243bb3498f60ee6c4eb.png"
 )
 
+# Ethiopia local time
+ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
+
 
 # =========================================================
 # GEMINI RETRY
@@ -83,7 +87,6 @@ async def gemini_request(request_function, attempts=3):
         except Exception as error:
             error_text = str(error).upper()
 
-            # Do not retry exhausted daily quota.
             quota_exhausted = any(
                 word in error_text
                 for word in [
@@ -110,12 +113,10 @@ async def gemini_request(request_function, attempts=3):
 
             if temporary_error and attempt < attempts - 1:
                 wait_seconds = 2 ** (attempt + 1)
-
                 print(
                     f"Gemini temporary error. "
                     f"Retrying in {wait_seconds} seconds..."
                 )
-
                 await asyncio.sleep(wait_seconds)
                 continue
 
@@ -265,6 +266,144 @@ WRITING STYLE:
 
 
 # =========================================================
+# DAILY ADVERTISEMENT CREATOR
+# =========================================================
+
+async def create_daily_ad():
+    if not GEMINI_CLIENT:
+        return None
+
+    system_instruction = """
+You are the official HUSS VIBE community advertising writer.
+
+Create one fresh daily promotional message in Amharic.
+
+HUSS VIBE topics:
+- Online work guidance
+- Tello platform guidance
+- AI tools and technology
+- Learning digital skills
+- Community support and motivation
+
+Rules:
+- Write a new message, not a copied generic advertisement.
+- Use natural, engaging Amharic.
+- Keep it suitable for Telegram groups.
+- Encourage learning and participation.
+- Never promise guaranteed income.
+- Never claim that a job or payment is guaranteed.
+- Never invent Tello rules, tasks, rewards or payment details.
+- Do not use misleading or spam-like language.
+- Include the HUSS VIBE channel and contact details.
+- Return only the finished advertisement.
+"""
+
+    try:
+        response = await gemini_request(
+            lambda: GEMINI_CLIENT.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=(
+                    "Write today's fresh HUSS VIBE advertisement. "
+                    "Date: "
+                    + __import__("datetime").datetime.now(
+                        ETHIOPIA_TZ
+                    ).strftime("%Y-%m-%d")
+                ),
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.9,
+                    max_output_tokens=700,
+                ),
+            )
+        )
+
+        if response.text and response.text.strip():
+            ad = response.text.strip()
+
+            if CHANNEL_LINK not in ad:
+                ad += f"\n\n📢 HUSS VIBE Channel: {CHANNEL_LINK}"
+
+            if "@Hussvibe" not in ad:
+                ad += "\n📩 Contact: @Hussvibe"
+
+            return ad
+
+        return None
+
+    except Exception as error:
+        print("Daily ad creation error:", error)
+        return None
+
+
+# =========================================================
+# DAILY ADVERTISEMENT JOB
+# =========================================================
+
+async def daily_ad_job(context):
+    if not OWNER_ID:
+        print("Daily ad skipped: OWNER_ID missing.")
+        return
+
+    try:
+        ad = await create_daily_ad()
+
+        if not ad:
+            await context.bot.send_message(
+                chat_id=OWNER_ID,
+                text=(
+                    "⚠️ የዛሬን ማስታወቂያ ማዘጋጀት "
+                    "አልተቻለም። Gemini API እና Logs ፈትሽ።"
+                ),
+            )
+            return
+
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text=(
+                "🌅 HUSS VIBE — DAILY ADVERTISEMENT\n"
+                "⏰ 4:10 ጠዋት · የኢትዮጵያ ሰዓት\n\n"
+                + ad
+                + "\n\n"
+                "📌 ማስታወቂያውን አንብበህ "
+                "ወደፈለግከው ግሩፕ ማጋራት ትችላለህ።"
+            ),
+            disable_web_page_preview=True,
+        )
+
+        print("Daily advertisement sent to owner.")
+
+    except Exception as error:
+        print("Daily advertisement job error:", error)
+
+
+# =========================================================
+# SCHEDULE DAILY ADVERTISEMENT
+# =========================================================
+
+async def post_init(application):
+    if application.job_queue is None:
+        raise RuntimeError(
+            "JobQueue unavailable. Install "
+            "python-telegram-bot[job-queue]==21.10"
+        )
+
+    application.job_queue.run_daily(
+        daily_ad_job,
+        time=time(
+            hour=4,
+            minute=10,
+            tzinfo=ETHIOPIA_TZ,
+        ),
+        name="huss_vibe_daily_ad",
+    )
+
+    print(
+        "Daily HUSS VIBE advertisement scheduled "
+        "for 04:10 Africa/Addis_Ababa."
+    )
+
+
+# =========================================================
 # GEMINI TEXT TO SPEECH
 # =========================================================
 
@@ -373,7 +512,6 @@ async def show_text_draft(update, context, draft):
 # =========================================================
 
 async def show_voice_draft(update, context, draft):
-    # Generate voice before showing the final preview.
     try:
         voice_data = await generate_voice_audio(draft)
 
@@ -406,7 +544,6 @@ async def show_voice_draft(update, context, draft):
             "ስለዚህ በጽሑፍ እንድታረጋግጥ አዘጋጅቼልሃለሁ።"
         )
 
-        # Text approval is the fallback if TTS fails.
         await show_text_draft(update, context, draft)
 
 
@@ -432,13 +569,12 @@ async def admin_broadcast(update, context):
         )
 
         previous_type = context.user_data.get("draft_type")
-        idea = user_text
 
         await update.message.reply_text(
             "🤖 መልዕክቱን እያዘጋጀሁ ነው..."
         )
 
-        draft = await create_group_draft(idea, previous)
+        draft = await create_group_draft(user_text, previous)
 
         if not draft:
             await update.message.reply_text(
@@ -460,7 +596,6 @@ async def admin_broadcast(update, context):
         "ለግሩፑ",
         "ለአባላት",
         "ለሜምበሮች",
-        "ለgroup መልዕክት",
         "መልዕክት አዘጋጅ",
         "ማስታወቂያ አዘጋጅ",
         "prepare group",
@@ -482,7 +617,6 @@ async def admin_broadcast(update, context):
         )
         return
 
-    # Owner can also ask normal private text questions.
     await answer_work_questions(update, context)
 
 
@@ -548,8 +682,6 @@ def is_group_announcement_request(transcript, state=None):
         "create announcement",
         "announcement for members",
         "ማስታወቂያ",
-        "ለግሩፕ አዘጋጅ",
-        "ለአባላት አዘጋጅ",
     ]
 
     return any(word in text for word in group_words)
@@ -562,18 +694,6 @@ def is_group_announcement_request(transcript, state=None):
 async def owner_voice_announcement(update, context, transcript):
     state = context.user_data.get("draft_state")
 
-    if state == "waiting_edit":
-        previous = context.user_data.get("draft_text")
-
-        instruction = (
-            "Previous announcement:\n"
-            + str(previous)
-            + "\n\nOwner's requested changes:\n"
-            + transcript
-        )
-    else:
-        instruction = transcript
-
     previous = (
         context.user_data.get("draft_text")
         if state == "waiting_edit"
@@ -585,10 +705,7 @@ async def owner_voice_announcement(update, context, transcript):
         "🤖 የግሩፕ ማስታወቂያውን እያዘጋጀሁ ነው..."
     )
 
-    draft = await create_group_draft(
-        instruction,
-        previous if not instruction.startswith("Previous announcement:") else None,
-    )
+    draft = await create_group_draft(transcript, previous)
 
     if not draft:
         await update.message.reply_text(
@@ -625,29 +742,19 @@ async def draft_callback(update, context):
         context.user_data.pop("draft_state", None)
 
         await query.answer("ተሰርዟል።")
-
-        await query.edit_message_reply_markup(
-            reply_markup=None
-        )
-
-        await query.message.reply_text(
-            "❌ መልዕክቱ ተሰርዟል።"
-        )
+        await query.edit_message_reply_markup(reply_markup=None)
+        await query.message.reply_text("❌ መልዕክቱ ተሰርዟል።")
         return
 
     if action == "draft_edit":
         context.user_data["draft_state"] = "waiting_edit"
 
         await query.answer()
-
-        await query.edit_message_reply_markup(
-            reply_markup=None
-        )
+        await query.edit_message_reply_markup(reply_markup=None)
 
         await query.message.reply_text(
             "✏️ ምን እንድቀይር ትፈልጋለህ?\n\n"
-            "በጽሑፍ ወይም በድምፅ ንገረኝ።\n\n"
-            "ምሳሌ፦ በኦሮምኛ አድርገው።"
+            "በጽሑፍ ወይም በድምፅ ንገረኝ።"
         )
         return
 
@@ -702,24 +809,14 @@ async def draft_callback(update, context):
             context.user_data.pop("draft_state", None)
 
             await query.answer("በተሳካ ሁኔታ ተልኳል!")
+            await query.edit_message_reply_markup(reply_markup=None)
 
-            await query.edit_message_reply_markup(
-                reply_markup=None
+            await query.message.reply_text(
+                "✅ መልዕክቱ ወደ HUSS VIBE Group ተልኳል!"
             )
-
-            if draft_type == "voice":
-                await query.message.reply_text(
-                    "✅ የድምፅ Voice Message ወደ "
-                    "HUSS VIBE Group ተልኳል! 🎙️"
-                )
-            else:
-                await query.message.reply_text(
-                    "✅ መልዕክቱ ወደ HUSS VIBE Group ተልኳል!"
-                )
 
         except Exception as error:
             print("Approved broadcast error:", error)
-
             await query.answer(
                 "መላክ አልተቻለም።",
                 show_alert=True,
@@ -807,7 +904,6 @@ async def verify_member(update, context):
 
     try:
         target_id = int(query.data.split(":")[1])
-
     except (ValueError, IndexError):
         await query.answer(
             "ማረጋገጫው ትክክል አይደለም።",
@@ -861,9 +957,7 @@ async def verify_member(update, context):
             "👑 WELCOME TO HUSS VIBE!"
         )
 
-        await query.edit_message_reply_markup(
-            reply_markup=None,
-        )
+        await query.edit_message_reply_markup(reply_markup=None)
 
     except Exception as error:
         print("Verification error:", error)
@@ -1121,7 +1215,6 @@ async def handle_voice(update, context):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             input_path = os.path.join(temp_dir, "input.ogg")
-
             await voice_file.download_to_drive(input_path)
 
             transcript = await transcribe_voice(input_path)
@@ -1140,7 +1233,6 @@ async def handle_voice(update, context):
             and update.effective_chat.type == "private"
         )
 
-        # Owner voice can be either an announcement or a normal question.
         if is_owner_private:
             state = context.user_data.get("draft_state")
 
@@ -1152,7 +1244,6 @@ async def handle_voice(update, context):
                 )
                 return
 
-        # Normal voice question: answer with voice.
         answer = get_work_answer(transcript)
 
         if answer is None:
@@ -1178,7 +1269,6 @@ async def handle_voice(update, context):
         except Exception as voice_error:
             print("Private voice generation failed:", voice_error)
 
-            # If TTS quota is exhausted, answer in text instead.
             await update.message.reply_text(
                 "📝 የድምፅ አገልግሎቱ አሁን ላይ ችግር ስላለ "
                 "በጽሑፍ እመልስልሃለሁ።\n\n"
@@ -1258,6 +1348,7 @@ def main():
     app = (
         Application.builder()
         .token(TOKEN)
+        .post_init(post_init)
         .connect_timeout(30)
         .read_timeout(30)
         .write_timeout(30)
@@ -1289,9 +1380,6 @@ def main():
         )
     )
 
-    # Owner private text messages.
-    # Announcement instructions are handled here.
-    # Other owner text messages get normal AI answers.
     app.add_handler(
         MessageHandler(
             filters.ChatType.PRIVATE
@@ -1302,7 +1390,6 @@ def main():
         )
     )
 
-    # Voice messages: owner announcement or normal voice Q&A.
     app.add_handler(
         MessageHandler(
             filters.VOICE,
@@ -1310,7 +1397,6 @@ def main():
         )
     )
 
-    # Normal text questions from other members.
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
