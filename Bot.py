@@ -139,10 +139,7 @@ def work_keyboard():
 # GET TELEGRAM IDS
 # =========================================================
 
-async def get_ids(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def get_ids(update, context):
     if not update.message:
         return
 
@@ -153,54 +150,265 @@ async def get_ids(
 
 
 # =========================================================
-# PRIVATE MESSAGE TO GROUP
+# AI GROUP ANNOUNCEMENT CREATOR
 # =========================================================
 
-async def admin_broadcast(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def create_group_draft(idea, previous_draft=None):
+    if not GEMINI_CLIENT:
+        return None
+
+    system_instruction = """
+You are HUSS VIBE's official community announcement writer.
+
+Your job is to turn the owner's ideas into polished
+Telegram group announcements.
+
+LANGUAGE CONTROL:
+The owner chooses the output language.
+Never automatically use the language of the instruction.
+Follow the language explicitly requested by the owner.
+
+Examples:
+- "Write in English" means English only.
+- "በአማርኛ ጻፍ" means Amharic only.
+- "Afaan Oromo" means Afaan Oromo.
+- Follow any other explicitly requested language.
+
+If no output language is specified, ask the owner to specify it.
+
+WRITING STYLE:
+- Natural, engaging and professional.
+- Motivational but honest.
+- Appropriate emojis and readable paragraphs.
+- Preserve the owner's intended meaning.
+- Never promise guaranteed income.
+- Never invent Tello policies, payments or task details.
+- Return only the finished announcement.
+"""
+
+    prompt = idea
+
+    if previous_draft:
+        prompt = (
+            "Previous announcement:\n"
+            + previous_draft
+            + "\n\nOwner's requested changes:\n"
+            + idea
+        )
+
+    try:
+        response = await gemini_request(
+            lambda: GEMINI_CLIENT.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.7,
+                    max_output_tokens=1000,
+                ),
+            )
+        )
+
+        if response.text and response.text.strip():
+            return response.text.strip()
+
+        return None
+
+    except Exception as error:
+        print("Draft generation error:", error)
+        return None
+
+
+def draft_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "✅ Approve & Send",
+                callback_data="draft_approve",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✏️ Edit",
+                callback_data="draft_edit",
+            ),
+            InlineKeyboardButton(
+                "❌ Cancel",
+                callback_data="draft_cancel",
+            ),
+        ],
+    ])
+
+
+async def show_draft(update, context, draft):
+    context.user_data["draft_text"] = draft
+    context.user_data["draft_state"] = "preview"
+
+    await update.message.reply_text(
+        "📝 HUSS VIBE GROUP MESSAGE PREVIEW\n\n"
+        + draft
+        + "\n\n👇 መልዕክቱን አረጋግጥ፦",
+        reply_markup=draft_keyboard(),
+    )
+
+
+async def admin_broadcast(update, context):
     if not update.message:
         return
 
     if update.effective_user.id != OWNER_ID:
         return
 
-    if not GROUP_ID:
+    if not update.message.text:
         await update.message.reply_text(
-            "⚠️ GROUP_ID አልተዘጋጀም።"
+            "እባክህ የመልዕክት ሀሳብህን በጽሁፍ ላክ።"
         )
         return
 
-    try:
-        await context.bot.copy_message(
-            chat_id=GROUP_ID,
-            from_chat_id=update.effective_chat.id,
-            message_id=update.message.message_id,
-        )
+    user_text = update.message.text.strip()
+    state = context.user_data.get("draft_state")
+
+    if state == "waiting_idea":
+        idea = user_text
+        previous = None
+
+    elif state == "waiting_edit":
+        idea = user_text
+        previous = context.user_data.get("draft_text")
+
+    else:
+        trigger_words = [
+            "ለgroup",
+            "ለግሩፕ",
+            "ለgroup መልዕክት",
+            "መልዕክት አዘጋጅ",
+            "ማስታወቂያ አዘጋጅ",
+            "prepare group",
+            "group message",
+            "create announcement",
+            "announcement",
+        ]
+
+        if any(word in user_text.lower() for word in trigger_words):
+            context.user_data["draft_state"] = "waiting_idea"
+
+            await update.message.reply_text(
+                "✍️ ምን ዓይነት መልዕክት ላዘጋጅልህ?\n\n"
+                "ሀሳብህን ንገረኝ። የሚፈልገውን "
+                "ቋንቋም ግለጽ።\n\n"
+                "ምሳሌ፦ ስለ Tello Tasks አባላትን "
+                "የሚያበረታታ መልዕክት በEnglish አዘጋጅ።"
+            )
+            return
 
         await update.message.reply_text(
-            "✅ መልዕክትህ ወደ HUSS VIBE Group ተልኳል።"
+            "🤖 መጀመሪያ «ለGroup መልዕክት አዘጋጅ» በለኝ።"
         )
+        return
 
-    except Exception as error:
-        print("Broadcast error:", error)
+    await update.message.reply_text(
+        "🤖 መልዕክቱን እያዘጋጀሁ ነው..."
+    )
 
+    draft = await create_group_draft(idea, previous)
+
+    if not draft:
         await update.message.reply_text(
-            "⚠️ መልዕክቱን ወደ Group መላክ አልተቻለም። "
-            "Bot በGroup ውስጥ መሆኑንና የGROUP_ID "
-            "ትክክለኛነትን አረጋግጥ።"
+            "⚠️ መልዕክቱን ማዘጋጀት አልተቻለም። "
+            "እንደገና ሞክር።"
         )
+        return
+
+    await show_draft(update, context, draft)
+
+
+async def draft_callback(update, context):
+    query = update.callback_query
+
+    if not query:
+        return
+
+    if query.from_user.id != OWNER_ID:
+        await query.answer(
+            "ይህ ቁልፍ ለBot ባለቤቱ ብቻ ነው።",
+            show_alert=True,
+        )
+        return
+
+    action = query.data
+
+    if action == "draft_cancel":
+        context.user_data.pop("draft_text", None)
+        context.user_data.pop("draft_state", None)
+
+        await query.answer("ተሰርዟል።")
+        await query.edit_message_text(
+            "❌ መልዕክቱ ተሰርዟል።"
+        )
+        return
+
+    if action == "draft_edit":
+        context.user_data["draft_state"] = "waiting_edit"
+
+        await query.answer()
+        await query.edit_message_reply_markup(
+            reply_markup=None
+        )
+        await query.message.reply_text(
+            "✏️ ምን እንድቀይር ትፈልጋለህ?\n\n"
+            "ምሳሌ፦ በኦሮምኛ አድርገው፣ "
+            "ወይም የበለጠ አበረታች አድርገው።"
+        )
+        return
+
+    if action == "draft_approve":
+        draft = context.user_data.get("draft_text")
+
+        if not draft:
+            await query.answer(
+                "መልዕክቱ አልተገኘም።",
+                show_alert=True,
+            )
+            return
+
+        if not GROUP_ID:
+            await query.answer(
+                "GROUP_ID አልተዘጋጀም።",
+                show_alert=True,
+            )
+            return
+
+        try:
+            await context.bot.send_message(
+                chat_id=GROUP_ID,
+                text=draft,
+            )
+
+            context.user_data.pop("draft_text", None)
+            context.user_data.pop("draft_state", None)
+
+            await query.answer("በተሳካ ሁኔታ ተልኳል!")
+            await query.edit_message_reply_markup(
+                reply_markup=None
+            )
+            await query.message.reply_text(
+                "✅ መልዕክቱ ወደ HUSS VIBE Group ተልኳል!"
+            )
+
+        except Exception as error:
+            print("Approved broadcast error:", error)
+
+            await query.answer(
+                "መላክ አልተቻለም።",
+                show_alert=True,
+            )
 
 
 # =========================================================
 # NEW MEMBER WELCOME
 # =========================================================
 
-async def welcome(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def welcome(update, context):
     if not update.message:
         return
 
@@ -236,8 +444,6 @@ async def welcome(
             ],
         ]
 
-        markup = InlineKeyboardMarkup(keyboard)
-
         message = (
             f"👋 ሰላም {member.first_name}!\n\n"
             "👑 WELCOME TO HUSS VIBE\n\n"
@@ -255,12 +461,12 @@ async def welcome(
                     await update.message.reply_photo(
                         photo=photo,
                         caption=message,
-                        reply_markup=markup,
+                        reply_markup=InlineKeyboardMarkup(keyboard),
                     )
             else:
                 await update.message.reply_text(
                     message,
-                    reply_markup=markup,
+                    reply_markup=InlineKeyboardMarkup(keyboard),
                 )
 
         except Exception as error:
@@ -271,10 +477,7 @@ async def welcome(
 # CHANNEL MEMBERSHIP VERIFICATION
 # =========================================================
 
-async def verify_member(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def verify_member(update, context):
     query = update.callback_query
 
     if not query or not query.message:
@@ -379,8 +582,7 @@ Your main topics are:
 
 LANGUAGE:
 Reply in the same language the user uses.
-You can communicate in Amharic and English.
-Use simple, friendly and understandable language.
+Support Amharic, English, Afaan Oromo and other languages.
 
 IMPORTANT RULES:
 1. Be respectful, helpful and encouraging.
@@ -411,15 +613,10 @@ IMPORTANT RULES:
             )
         )
 
-        answer = response.text
+        if response.text and response.text.strip():
+            return response.text.strip()
 
-        if answer and answer.strip():
-            return answer.strip()
-
-        return (
-            "ይቅርታ፣ መልስ ማግኘት አልቻልኩም። "
-            "እንደገና ጠይቀኝ።"
-        )
+        return "ይቅርታ፣ መልስ ማግኘት አልቻልኩም።"
 
     except Exception as error:
         print("Gemini API error:", error)
@@ -497,7 +694,7 @@ def get_work_answer(user_text):
             "✅ ከተመዘገብክ በኋላ\n\n"
             "አሁን የTello መለያህን ከፍተህ "
             "የሚታዩትን የስራ አማራጮች ተመልከት።\n\n"
-            "ከዚያ በTelegram @Hussvibe አግኘኝ። "
+            "ከዚያ በTelegram @Hussvibe አግኝኝ። "
             "የሚቀጥለውን እርምጃ እመራሃለሁ።"
         )
 
@@ -547,10 +744,7 @@ def get_work_answer(user_text):
 # TEXT MESSAGE HANDLER
 # =========================================================
 
-async def answer_work_questions(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def answer_work_questions(update, context):
     if not update.message or not update.message.text:
         return
 
@@ -582,10 +776,7 @@ async def answer_work_questions(
 # VOICE MESSAGE HANDLER
 # =========================================================
 
-async def handle_voice(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def handle_voice(update, context):
     if not update.message or not update.message.voice:
         return
 
@@ -630,9 +821,8 @@ async def handle_voice(
                     contents=[
                         (
                             "Transcribe the spoken audio exactly "
-                            "in the language spoken. Do not answer "
-                            "the question. Do not explain or summarize. "
-                            "Return only the transcription."
+                            "in the language spoken. Return only "
+                            "the transcription."
                         ),
                         audio_part,
                     ],
@@ -684,9 +874,7 @@ async def handle_voice(
             audio_data = None
 
             if tts_response.candidates:
-                for part in (
-                    tts_response.candidates[0].content.parts
-                ):
+                for part in tts_response.candidates[0].content.parts:
                     if part.inline_data and part.inline_data.data:
                         audio_data = part.inline_data.data
                         break
@@ -737,10 +925,7 @@ async def handle_voice(
                 with open(output_path, "rb") as audio:
                     await update.message.reply_audio(
                         audio=audio,
-                        caption=(
-                            "🎙️ HUSS VIBE Assistant "
-                            "(Audio reply)"
-                        ),
+                        caption="🎙️ HUSS VIBE Assistant (Audio reply)",
                     )
 
     except Exception as error:
@@ -759,10 +944,7 @@ async def handle_voice(
 # START COMMAND
 # =========================================================
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def start(update, context):
     if not update.message:
         return
 
@@ -771,8 +953,9 @@ async def start(
         "በደህና መጣህ!\n\n"
         "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር "
         "ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
-        "🤖 አሁን Gemini AI የሚያግዘኝ ስለሆነ "
-        "ሌሎች አጠቃላይ ጥያቄዎችንም መጠየቅ ትችላለህ።",
+        "🤖 ለGroup ማስታወቂያ ማዘጋጀት "
+        "«ለGroup መልዕክት አዘጋጅ» በለኝ።\n\n"
+        "የምትፈልገውን ቋንቋ በግልጽ ግለጽ።",
         reply_markup=work_keyboard(),
     )
 
@@ -781,10 +964,7 @@ async def start(
 # ERROR HANDLER
 # =========================================================
 
-async def error_handler(
-    update: object,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def error_handler(update, context):
     print("Telegram application error:", context.error)
 
 
@@ -814,11 +994,9 @@ def main():
         .build()
     )
 
-    # Commands
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("id", get_ids))
 
-    # Welcome and channel verification
     app.add_handler(
         MessageHandler(
             filters.StatusUpdate.NEW_CHAT_MEMBERS,
@@ -833,8 +1011,15 @@ def main():
         )
     )
 
-    # Owner private messages are copied to the group.
-    # This handler must come before voice and text handlers.
+    # Announcement approval buttons
+    app.add_handler(
+        CallbackQueryHandler(
+            draft_callback,
+            pattern=r"^draft_(approve|edit|cancel)$",
+        )
+    )
+
+    # Owner private messages: AI announcement workflow
     app.add_handler(
         MessageHandler(
             filters.ChatType.PRIVATE
@@ -844,7 +1029,6 @@ def main():
         )
     )
 
-    # Voice messages
     app.add_handler(
         MessageHandler(
             filters.VOICE,
@@ -852,7 +1036,6 @@ def main():
         )
     )
 
-    # Text messages
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
