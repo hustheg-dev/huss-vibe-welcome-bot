@@ -13,6 +13,7 @@ import imageio_ffmpeg
 from google import genai
 from google.genai import types
 
+
 from telegram import (
     Update,
     InlineKeyboardButton,
@@ -27,7 +28,6 @@ from telegram.ext import (
     ContextTypes,
     filters,
 )
-
 
 # =========================================================
 # ENVIRONMENT VARIABLES
