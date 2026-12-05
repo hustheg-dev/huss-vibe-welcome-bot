@@ -37,7 +37,7 @@ TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=
 CONTACT_LINK = "https://t.me/Hussvibe"
 
 BASE_DIR = Path(__file__).resolve().parent
-IMAGE = BASE_DIR / "file_0000000030b48243bb3498f60ee6c4eb.png"
+IMAGE = BASE_DIR / "fc68ee937fa797a9dfbdef5d798a8b041d6394cf8157bfeb5b0e77b97dc700b7.png"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
 WELCOME_VOICE_NAMES = {
