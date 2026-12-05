@@ -40,14 +40,14 @@ IMAGE = BASE_DIR / "file_0000000030b48243bb3498f60ee6c4eb.png"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
 WELCOME_VOICE_FILES = {
-    "male": BASE_DIR / "welcome_voice_male_v2.ogg",
-    "female": BASE_DIR / "welcome_voice_female_v2.ogg",
-    "neutral": BASE_DIR / "welcome_voice_neutral_v2.ogg",
+    "male": BASE_DIR / "welcome_voice_male_v3.ogg",
+    "female": BASE_DIR / "welcome_voice_female_v3.ogg",
+    "neutral": BASE_DIR / "welcome_voice_neutral_v3.ogg",
 }
 WELCOME_VOICE_NAMES = {
-    "male": "Aoede",    # ወንድ ሲገባ የሴት ድምፅ
-    "female": "Puck",   # ሴት ስትገባ የወንድ ድምፅ
-    "neutral": "Aoede", # ጾታው ካልታወቀ
+    "male": "Kore",     # ወንድ ሲገባ — የተረጋጋ እና ኮንፊደንስ ያለው የሴት ድምፅ
+    "female": "Charon", # ሴት ስትገባ — የተረጋጋ እና ኮንፊደንስ ያለው የወንድ ድምፅ
+    "neutral": "Kore",  # ጾታው ካልታወቀ
 }
 WELCOME_VOICE_TEXTS = {
     "male": (
@@ -373,9 +373,15 @@ async def generate_voice_audio(text, voice_name=None):
     if not TTS_CLIENT:
         raise RuntimeError("Gemini TTS is not configured")
     selected_voice = voice_name or VOICE_NAME
+    styled_prompt = (
+        "Read the following text in clear, natural Amharic. "
+        "Use a calm, steady, confident, and authoritative yet warm tone. "
+        "Speak smoothly at a measured pace with zero hesitation, no stuttering, "
+        "and no breathy pauses:\n\n" + text
+    )
     response = await gemini_request(lambda: TTS_CLIENT.aio.models.generate_content(
         model=AUDIO_MODEL,
-        contents=text,
+        contents=styled_prompt,
         config=types.GenerateContentConfig(
             response_modalities=["AUDIO"],
             speech_config=types.SpeechConfig(
