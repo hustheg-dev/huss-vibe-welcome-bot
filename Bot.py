@@ -38,8 +38,7 @@ TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=
 CONTACT_LINK = "https://t.me/Hussvibe"
 
 BASE_DIR = Path(__file__).resolve().parent
-WELCOME_VIDEO = BASE_DIR / "rename.mp4"
-WELCOME_VIDEO_ALT = BASE_DIR / "rename"
+WELCOME_VIDEO = BASE_DIR / "welcome.mp4"
 IMAGE = BASE_DIR / "fc68ee937fa797a9dfbdef5d798a8b041d6394cf8157bfeb5b0e77b97dc700b7.png"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
@@ -77,15 +76,12 @@ TTS_CLIENT = TTS_CLIENTS[0] if TTS_CLIENTS else None
 
 # ========================= COMMON HELPERS =========================
 def get_welcome_gif_bytes():
-    """rename.mp4 ፋይሉን ድምፅ አልባ (Mute) አድርጎ ለTelegram GIF ያዘጋጃል።"""
+    """welcome.mp4 ፋይሉን ድምፅ አልባ (Mute) አድርጎ ለTelegram GIF ያዘጋጃል።"""
     global WELCOME_GIF_CACHE
     if WELCOME_GIF_CACHE is not None:
         return WELCOME_GIF_CACHE
 
-    src_path = WELCOME_VIDEO if WELCOME_VIDEO.exists() else (
-        WELCOME_VIDEO_ALT if WELCOME_VIDEO_ALT.exists() else None
-    )
-    if not src_path:
+    if not WELCOME_VIDEO.exists():
         return None
 
     try:
@@ -93,7 +89,7 @@ def get_welcome_gif_bytes():
         with tempfile.TemporaryDirectory() as tmp:
             dst = os.path.join(tmp, "welcome_muted.mp4")
             cmd = [
-                ffmpeg, "-y", "-i", str(src_path),
+                ffmpeg, "-y", "-i", str(WELCOME_VIDEO),
                 "-an", "-c:v", "copy", "-movflags", "+faststart", dst
             ]
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -104,7 +100,7 @@ def get_welcome_gif_bytes():
         print("Welcome GIF mute error:", exc)
 
     try:
-        WELCOME_GIF_CACHE = src_path.read_bytes()
+        WELCOME_GIF_CACHE = WELCOME_VIDEO.read_bytes()
         return WELCOME_GIF_CACHE
     except Exception as exc:
         print("Welcome video read error:", exc)
@@ -854,7 +850,7 @@ async def welcome(update, context):
             gif_bytes = await asyncio.to_thread(get_welcome_gif_bytes)
             if gif_bytes:
                 gif_stream = io.BytesIO(gif_bytes)
-                gif_stream.name = "rename.mp4"
+                gif_stream.name = "welcome.mp4"
                 await update.message.reply_animation(
                     animation=gif_stream, caption=text, reply_markup=keyboard
                 )
