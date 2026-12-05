@@ -38,9 +38,13 @@ TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=
 CONTACT_LINK = "https://t.me/Hussvibe"
 
 BASE_DIR = Path(__file__).resolve().parent
+WELCOME_VIDEO = BASE_DIR / "rename.mp4"
+WELCOME_VIDEO_ALT = BASE_DIR / "rename"
 IMAGE = BASE_DIR / "fc68ee937fa797a9dfbdef5d798a8b041d6394cf8157bfeb5b0e77b97dc700b7.png"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
+
+WELCOME_GIF_CACHE = None
 
 WELCOME_VOICE_NAMES = {
     "male": "Kore",     # ወንድ ሲገባ — የተረጋጋ እና ኮንፊደንስ ያለው የሴት ድምፅ
@@ -72,6 +76,40 @@ TTS_CLIENTS = [
 TTS_CLIENT = TTS_CLIENTS[0] if TTS_CLIENTS else None
 
 # ========================= COMMON HELPERS =========================
+def get_welcome_gif_bytes():
+    """rename.mp4 ፋይሉን ድምፅ አልባ (Mute) አድርጎ ለTelegram GIF ያዘጋጃል።"""
+    global WELCOME_GIF_CACHE
+    if WELCOME_GIF_CACHE is not None:
+        return WELCOME_GIF_CACHE
+
+    src_path = WELCOME_VIDEO if WELCOME_VIDEO.exists() else (
+        WELCOME_VIDEO_ALT if WELCOME_VIDEO_ALT.exists() else None
+    )
+    if not src_path:
+        return None
+
+    try:
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = os.path.join(tmp, "welcome_muted.mp4")
+            cmd = [
+                ffmpeg, "-y", "-i", str(src_path),
+                "-an", "-c:v", "copy", "-movflags", "+faststart", dst
+            ]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if proc.returncode == 0 and os.path.exists(dst):
+                WELCOME_GIF_CACHE = Path(dst).read_bytes()
+                return WELCOME_GIF_CACHE
+    except Exception as exc:
+        print("Welcome GIF mute error:", exc)
+
+    try:
+        WELCOME_GIF_CACHE = src_path.read_bytes()
+        return WELCOME_GIF_CACHE
+    except Exception as exc:
+        print("Welcome video read error:", exc)
+        return None
+
 async def gemini_request(func, attempts=3):
     for attempt in range(attempts):
         try:
@@ -813,7 +851,14 @@ async def welcome(update, context):
         except Exception as exc:
             print("Welcome voice send error:", exc)
         try:
-            if IMAGE.exists():
+            gif_bytes = await asyncio.to_thread(get_welcome_gif_bytes)
+            if gif_bytes:
+                gif_stream = io.BytesIO(gif_bytes)
+                gif_stream.name = "rename.mp4"
+                await update.message.reply_animation(
+                    animation=gif_stream, caption=text, reply_markup=keyboard
+                )
+            elif IMAGE.exists():
                 with IMAGE.open("rb") as photo:
                     await update.message.reply_photo(
                         photo=photo, caption=text, reply_markup=keyboard
