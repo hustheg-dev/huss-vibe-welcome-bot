@@ -9,6 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import imageio_ffmpeg
+import edge_tts
 from google import genai
 from google.genai import types
 
@@ -61,11 +62,14 @@ GENDER_CACHE = {}
 
 ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
 
-GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
-TTS_CLIENT = (
-    genai.Client(api_key=GEMINI_API_KEY, http_options={"api_version": "v1beta"})
-    if GEMINI_API_KEY else None
-)
+# ከ1 በላይ Gemini API Key በኮማ (,) ለይቶ መቀበል ይችላል
+GEMINI_API_KEYS = [k.strip() for k in (GEMINI_API_KEY or "").split(",") if k.strip()]
+GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEYS[0]) if GEMINI_API_KEYS else None
+TTS_CLIENTS = [
+    genai.Client(api_key=k, http_options={"api_version": "v1beta"})
+    for k in GEMINI_API_KEYS
+]
+TTS_CLIENT = TTS_CLIENTS[0] if TTS_CLIENTS else None
 
 # ========================= COMMON HELPERS =========================
 async def gemini_request(func, attempts=3):
@@ -358,42 +362,65 @@ async def answer_work_questions(update, context):
 
 # ========================= TTS / VOICE INPUT =========================
 async def generate_voice_audio(text, voice_name=None, style_instruction=None, with_bg_music=True):
-    if not TTS_CLIENT:
-        raise RuntimeError("Gemini TTS is not configured")
     selected_voice = voice_name or VOICE_NAME
     style = style_instruction or DEFAULT_TTS_STYLE
     styled_prompt = f'{style}"{text}"'
-    response = await gemini_request(lambda: TTS_CLIENT.aio.models.generate_content(
-        model=AUDIO_MODEL,
-        contents=styled_prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.1,
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=selected_voice)
-                )
-            ),
-        ),
-    ))
+
     raw = None
     mime_type = ""
-    for candidate in (response.candidates or []):
-        for part in (candidate.content.parts or []):
-            if part.inline_data and part.inline_data.data:
-                raw = part.inline_data.data
-                mime_type = part.inline_data.mime_type or ""
+    source_is_edge = False
+
+    # 1ኛ ሙከራ: ሁሉንም የGemini API Keyዎች በተራ ይሞክራል
+    for idx, client in enumerate(TTS_CLIENTS):
+        try:
+            response = await gemini_request(lambda c=client: c.aio.models.generate_content(
+                model=AUDIO_MODEL,
+                contents=styled_prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.1,
+                    response_modalities=["AUDIO"],
+                    speech_config=types.SpeechConfig(
+                        voice_config=types.VoiceConfig(
+                            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=selected_voice)
+                        )
+                    ),
+                ),
+            ))
+            for candidate in (response.candidates or []):
+                for part in (candidate.content.parts or []):
+                    if part.inline_data and part.inline_data.data:
+                        raw = part.inline_data.data
+                        mime_type = part.inline_data.mime_type or ""
+                        break
+                if raw:
+                    break
+            if raw:
                 break
-        if raw:
-            break
-    if not raw:
-        raise RuntimeError("Gemini returned no audio")
+        except Exception as exc:
+            print(f"⚠️ Gemini TTS Key #{idx + 1} አልሰራም ({exc})")
+
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "input_audio")
         dst = os.path.join(tmp, "voice.ogg")
-        Path(src).write_bytes(raw)
+
+        # 2ኛ ሙከራ: Gemini ካልሰራ ወደ ነጻው edge-tts ይቀይራል
+        if not raw:
+            print("🔄 ወደ edge-tts (ነጻ የአማርኛ ድምፅ) እየቀየረ ነው...")
+            edge_voice = (
+                "am-ET-AmehaNeural"
+                if selected_voice in ("Charon", "Fenrir")
+                else "am-ET-MekdesNeural"
+            )
+            src = os.path.join(tmp, "input_audio.mp3")
+            communicate = edge_tts.Communicate(text, voice=edge_voice)
+            await communicate.save(src)
+            source_is_edge = True
+        else:
+            Path(src).write_bytes(raw)
+
+        # 3ኛ ደረጃ: ባክግራውንድ ሙዚክ መደባለቅ እና ወደ Telegram Voice (.ogg) መቀየር
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-        if raw[:4] == b"RIFF":
+        if source_is_edge or raw[:4] == b"RIFF":
             input_args = ["-i", src]
         else:
             rate = 24000
@@ -708,8 +735,6 @@ def build_welcome_voice_text(name, gender):
 async def get_welcome_voice(name, gender="neutral"):
     if gender not in WELCOME_VOICE_NAMES:
         gender = "neutral"
-    if not TTS_CLIENT:
-        return None
     try:
         voice_text = build_welcome_voice_text(name, gender)
         return await generate_voice_audio(
