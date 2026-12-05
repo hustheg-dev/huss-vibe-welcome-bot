@@ -38,6 +38,7 @@ CONTACT_LINK = "https://t.me/Hussvibe"
 
 BASE_DIR = Path(__file__).resolve().parent
 IMAGE = BASE_DIR / "fc68ee937fa797a9dfbdef5d798a8b041d6394cf8157bfeb5b0e77b97dc700b7.png"
+BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
 WELCOME_VOICE_NAMES = {
@@ -356,7 +357,7 @@ async def answer_work_questions(update, context):
     await update.message.reply_text(answer, reply_markup=work_keyboard())
 
 # ========================= TTS / VOICE INPUT =========================
-async def generate_voice_audio(text, voice_name=None, style_instruction=None):
+async def generate_voice_audio(text, voice_name=None, style_instruction=None, with_bg_music=True):
     if not TTS_CLIENT:
         raise RuntimeError("Gemini TTS is not configured")
     selected_voice = voice_name or VOICE_NAME
@@ -403,10 +404,26 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None):
                     except ValueError:
                         pass
             input_args = ["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", src]
+
+        if with_bg_music and BG_MUSIC.exists():
+            cmd = [
+                ffmpeg, "-y",
+                *input_args,
+                "-stream_loop", "-1", "-i", str(BG_MUSIC),
+                "-filter_complex",
+                "[1:a]volume=0.15[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[out]",
+                "-map", "[out]",
+                "-c:a", "libopus", "-b:a", "48k",
+                "-ac", "1", "-ar", "48000", "-application", "audio", "-f", "ogg", dst
+            ]
+        else:
+            cmd = [
+                ffmpeg, "-y", *input_args, "-c:a", "libopus", "-b:a", "32k",
+                "-ac", "1", "-ar", "48000", "-application", "voip", "-f", "ogg", dst
+            ]
+
         proc = subprocess.run(
-            [ffmpeg, "-y", *input_args, "-c:a", "libopus", "-b:a", "32k",
-             "-ac", "1", "-ar", "48000", "-application", "voip", "-f", "ogg", dst],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
         if proc.returncode or not os.path.exists(dst):
             raise RuntimeError("FFmpeg audio conversion failed: " + proc.stderr[-1000:])
