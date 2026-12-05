@@ -29,6 +29,7 @@ GROUP_ID = int(os.getenv("GROUP_ID", "0"))
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AUDIO_MODEL = "gemini-3.8-flash-tts"
 VOICE_NAME = "Aoede"
+BROADCAST_VOICE_NAME = "Fenrir"  # ዲፕ እና አነቃቂ የሞቲቬሽን ድምፅ (ለግሩፕ ማስታወቂያ)
 
 CHANNEL = "@Hussvibe01"
 CHANNEL_LINK = "https://t.me/Hussvibe01"
@@ -39,36 +40,22 @@ BASE_DIR = Path(__file__).resolve().parent
 IMAGE = BASE_DIR / "file_0000000030b48243bb3498f60ee6c4eb.png"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
-WELCOME_VOICE_FILES = {
-    "male": BASE_DIR / "welcome_voice_male_v3.ogg",
-    "female": BASE_DIR / "welcome_voice_female_v3.ogg",
-    "neutral": BASE_DIR / "welcome_voice_neutral_v3.ogg",
-}
 WELCOME_VOICE_NAMES = {
     "male": "Kore",     # ወንድ ሲገባ — የተረጋጋ እና ኮንፊደንስ ያለው የሴት ድምፅ
     "female": "Charon", # ሴት ስትገባ — የተረጋጋ እና ኮንፊደንስ ያለው የወንድ ድምፅ
     "neutral": "Kore",  # ጾታው ካልታወቀ
 }
-WELCOME_VOICE_TEXTS = {
-    "male": (
-        "ሰላም ወንድሜ! ወደ HUSS VIBE እንኳን በደህና መጣህ። "
-        "የHUSS VIBE Channel ተቀላቀል። ከዚያም I've Joined "
-        "የሚለውን ቁልፍ በመጫን አባልነትህን አረጋግጥ። "
-        "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆይ!"
-    ),
-    "female": (
-        "ሰላም እህቴ! ወደ HUSS VIBE እንኳን በደህና መጣሽ። "
-        "የHUSS VIBE Channel ተቀላቀዪ። ከዚያም I've Joined "
-        "የሚለውን ቁልፍ በመጫን አባልነትሽን አረጋግጪ። "
-        "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆዪ!"
-    ),
-    "neutral": (
-        "ሰላም! ወደ HUSS VIBE እንኳን በደህና መጡ። "
-        "የHUSS VIBE Channel ተቀላቀሉ። ከዚያም I've Joined "
-        "የሚለውን ቁልፍ በመጫን አባልነታችሁን ያረጋግጡ። "
-        "በHUSS VIBE ቤተሰብ ውስጥ በደህና ቆዩ!"
-    ),
-}
+
+DEFAULT_TTS_STYLE = (
+    "Speak in clear, natural Amharic with a calm, polite, warm, and confident tone. "
+    "Read the text below once from start to finish and stop immediately:\n\n"
+)
+
+MOTIVATIONAL_TTS_STYLE = (
+    "Speak in clear, natural Amharic using a deep, resonant, powerful, and inspiring "
+    "motivational speaker voice. Read the announcement below once with strong confidence and stop immediately:\n\n"
+)
+
 GENDER_CACHE = {}
 
 ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
@@ -369,20 +356,17 @@ async def answer_work_questions(update, context):
     await update.message.reply_text(answer, reply_markup=work_keyboard())
 
 # ========================= TTS / VOICE INPUT =========================
-async def generate_voice_audio(text, voice_name=None):
+async def generate_voice_audio(text, voice_name=None, style_instruction=None):
     if not TTS_CLIENT:
         raise RuntimeError("Gemini TTS is not configured")
     selected_voice = voice_name or VOICE_NAME
-    styled_prompt = (
-        "Read the following text in clear, natural Amharic. "
-        "Use a calm, steady, confident, and authoritative yet warm tone. "
-        "Speak smoothly at a measured pace with zero hesitation, no stuttering, "
-        "and no breathy pauses:\n\n" + text
-    )
+    style = style_instruction or DEFAULT_TTS_STYLE
+    styled_prompt = f'{style}"{text}"'
     response = await gemini_request(lambda: TTS_CLIENT.aio.models.generate_content(
         model=AUDIO_MODEL,
         contents=styled_prompt,
         config=types.GenerateContentConfig(
+            temperature=0.1,
             response_modalities=["AUDIO"],
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(
@@ -544,7 +528,11 @@ async def show_text_draft(update, context, draft):
 
 async def show_voice_draft(update, context, draft):
     try:
-        audio = await generate_voice_audio(draft)
+        audio = await generate_voice_audio(
+            draft,
+            voice_name=BROADCAST_VOICE_NAME,
+            style_instruction=MOTIVATIONAL_TTS_STYLE,
+        )
         context.user_data["draft_text"] = draft
         context.user_data["draft_voice"] = audio
         context.user_data["draft_type"] = "voice"
@@ -647,7 +635,7 @@ async def draft_callback(update, context):
             print("Broadcast send error:", exc)
             await query.answer("መላክ አልተቻለም። Bot በGroup ውስጥ ፈቃድ እንዳለው ፈትሽ።", show_alert=True)
 
-# ========================= WELCOME / GENDER-BASED CACHED VOICE =========================
+# ========================= WELCOME / MOTIVATIONAL PERSONALIZED VOICE =========================
 async def detect_gender(first_name):
     if not first_name:
         return "neutral"
@@ -681,25 +669,37 @@ async def detect_gender(first_name):
         print("Gender detection error:", exc)
         return "neutral"
 
-async def get_welcome_voice(gender="neutral"):
-    if gender not in WELCOME_VOICE_FILES:
+def build_welcome_voice_text(name, gender):
+    if gender == "male":
+        return (
+            f"ሰላም {name}! ትልቅ ለውጥ የሚጀምረው ባገኘኸው እድል ላይ እርምጃ ስትወስድ ነው። "
+            "ወደ HUSS VIBE ቤተሰብ እንኳን በደህና መጣህ! "
+            "ይህን እድል ሳታልፈው አሁኑኑ የHUSS VIBE ቻናልን ተቀላቀልና I've Joined የሚለውን ቁልፍ ተጫን። መልካም ጅማሬ!"
+        )
+    if gender == "female":
+        return (
+            f"ሰላም {name}! ትልቅ ለውጥ የሚጀምረው ባገኘሽው እድል ላይ እርምጃ ስትወስጂ ነው። "
+            "ወደ HUSS VIBE ቤተሰብ እንኳን በደህና መጣሽ! "
+            "ይህን እድል ሳታልፊው አሁኑኑ የHUSS VIBE ቻናልን ተቀላቀዪና I've Joined የሚለውን ቁልፍ ተጫኚ። መልካም ጅማሬ!"
+        )
+    return (
+        f"ሰላም {name}! ትልቅ ለውጥ የሚጀምረው ባገኙት እድል ላይ እርምጃ ሲወስዱ ነው። "
+        "ወደ HUSS VIBE ቤተሰብ እንኳን በደህና መጡ! "
+        "ይህን እድል ሳያልፉት አሁኑኑ የHUSS VIBE ቻናልን ይቀላቀሉና I've Joined የሚለውን ቁልፍ ይጫኑ። መልካም ጅማሬ!"
+    )
+
+async def get_welcome_voice(name, gender="neutral"):
+    if gender not in WELCOME_VOICE_NAMES:
         gender = "neutral"
-    voice_file = WELCOME_VOICE_FILES[gender]
-    # Reuse the cached first recording without generating a new one
-    if voice_file.exists():
-        try:
-            return voice_file.read_bytes()
-        except Exception as exc:
-            print(f"Cached welcome audio read error ({gender}):", exc)
     if not TTS_CLIENT:
         return None
     try:
-        audio = await generate_voice_audio(
-            WELCOME_VOICE_TEXTS[gender],
+        voice_text = build_welcome_voice_text(name, gender)
+        return await generate_voice_audio(
+            voice_text,
             voice_name=WELCOME_VOICE_NAMES[gender],
+            style_instruction=DEFAULT_TTS_STYLE,
         )
-        voice_file.write_bytes(audio)
-        return audio
     except Exception as exc:
         print(f"Welcome TTS error ({gender}):", exc)
         return None
@@ -707,10 +707,10 @@ async def get_welcome_voice(gender="neutral"):
 def build_welcome_text(name, gender):
     if gender == "male":
         return (
-            f"👋 ሰላም {name} ወንድሜ! እንኳን ወደ HUSS VIBE በደህና መጣህ!\n"
+            f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጣህ!\n"
             "👑 WELCOME TO HUSS VIBE\n\n"
-            "🌟 ትልቅ ስኬት የሚጀምረው ዛሬ በምትወስደው አንድ ትንሽ እርምጃ ነው። "
-            "በትጋት፣ በመማር እና ሳትቆርጥ በመቀጠል ብዙ መለወጥ ትችላለህ — ትክክለኛው ቦታ ላይ ነህ! 💪\n\n"
+            "🌟 ትልቅ ለውጥ የሚጀምረው ባገኘኸው እድል ላይ ዛሬ እርምጃ ስትወስድ ነው። "
+            "ትክክለኛው ቦታ ላይ ነህ — ይህን እድል ሳታልፈው ቀጥል! 💪\n\n"
             "በGroup ውስጥ መጻፍ ከመጀመርህ በፊት HUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
             "1️⃣ JOIN CHANNEL ተጫን።\n"
             "2️⃣ Channel ተቀላቀል።\n"
@@ -719,10 +719,10 @@ def build_welcome_text(name, gender):
         )
     if gender == "female":
         return (
-            f"👋 ሰላም {name} እህቴ! እንኳን ወደ HUSS VIBE በደህና መጣሽ!\n"
+            f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጣሽ!\n"
             "👑 WELCOME TO HUSS VIBE\n\n"
-            "🌟 ትልቅ ስኬት የሚጀምረው ዛሬ በምትወስጂው አንድ ትንሽ እርምጃ ነው። "
-            "በትጋት፣ በመማር እና ሳትቆርጪ በመቀጠል ብዙ መለወጥ ትችያለሽ — ትክክለኛው ቦታ ላይ ነሽ! 💪\n\n"
+            "🌟 ትልቅ ለውጥ የሚጀምረው ባገኘሽው እድል ላይ ዛሬ እርምጃ ስትወስጂ ነው። "
+            "ትክክለኛው ቦታ ላይ ነሽ — ይህን እድል ሳታልፊው ቀጥዪ! 💪\n\n"
             "በGroup ውስጥ መጻፍ ከመጀመርሽ በፊት HUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
             "1️⃣ JOIN CHANNEL ተጫኚ።\n"
             "2️⃣ Channel ተቀላቀዪ።\n"
@@ -730,10 +730,10 @@ def build_welcome_text(name, gender):
             "🔐 Bot አባልነትሽን በራሱ ያረጋግጣል።"
         )
     return (
-        f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE በደህና መጡ!\n"
+        f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጡ!\n"
         "👑 WELCOME TO HUSS VIBE\n\n"
-        "🌟 ትልቅ ስኬት የሚጀምረው ዛሬ በሚወስዱት አንድ ትንሽ እርምጃ ነው። "
-        "በትጋት፣ በመማር እና ሳያቆሙ በመቀጠል ብዙ መለወጥ ይችላሉ — ትክክለኛው ቦታ ላይ ነዎት! 💪\n\n"
+        "🌟 ትልቅ ለውጥ የሚጀምረው ባገኙት እድል ላይ ዛሬ እርምጃ ሲወስዱ ነው። "
+        "ትክክለኛው ቦታ ላይ ነዎት — ይህን እድል ሳያልፉት ይቀጥሉ! 💪\n\n"
         "በGroup ውስጥ መጻፍ ከመጀመር በፊት HUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
         "1️⃣ JOIN CHANNEL ይጫኑ።\n"
         "2️⃣ Channel ይቀላቀሉ።\n"
@@ -763,7 +763,7 @@ async def welcome(update, context):
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
         ])
         try:
-            audio = await get_welcome_voice(gender)
+            audio = await get_welcome_voice(name, gender)
             if audio:
                 stream = io.BytesIO(audio)
                 stream.name = f"welcome_voice_{gender}.ogg"
