@@ -39,7 +39,7 @@ CONTACT_LINK = "https://t.me/Hussvibe"
 
 BASE_DIR = Path(__file__).resolve().parent
 WELCOME_VIDEO = BASE_DIR / "welcome.mp4"
-IMAGE = BASE_DIR / "fc68ee937fa797a9dfbdef5d798a8b041d6394cf8157bfeb5b0e77b97dc700b7.png"
+IMAGE = BASE_DIR / "1796563901556.png"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
