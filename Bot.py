@@ -30,20 +30,18 @@ GROUP_ID = int(os.getenv("GROUP_ID", "0"))
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AUDIO_MODEL = "gemini-3.8-flash-tts"
 VOICE_NAME = "Aoede"
-BROADCAST_VOICE_NAME = "Fenrir"  # ዲፕ እና አነቃቂ የሞቲቬሽን ድምፅ (ለግሩፕ ማስታወቂያ)
+BROADCAST_VOICE_NAME = "Fenrir"  # ዲፕ እና አነቃቂ ድምፅ (የማኔጅመንት ማስታወቂያ)
 
-CHANNEL = "@Hussvibe01"
-CHANNEL_LINK = "https://t.me/Hussvibe01"
+CHANNEL = "@Elonmusko_6"
+CHANNEL_LINK = "https://t.me/Elonmusko_6"
 TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=2115950"
-CONTACT_LINK = "https://t.me/Hussvibe"
+CONTACT_USERNAME = "@Elonmuskk_6"
+CONTACT_LINK = "https://t.me/Elonmuskk_6"
 
 BASE_DIR = Path(__file__).resolve().parent
-WELCOME_VIDEO = BASE_DIR / "welcome.mp4"
 IMAGE = BASE_DIR / "1796563901556.png"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
-
-WELCOME_GIF_CACHE = None
 
 WELCOME_VOICE_NAMES = {
     "male": "Kore",     # ወንድ ሲገባ — የተረጋጋ እና ኮንፊደንስ ያለው የሴት ድምፅ
@@ -58,12 +56,15 @@ DEFAULT_TTS_STYLE = (
 
 MOTIVATIONAL_TTS_STYLE = (
     "Speak in clear, natural Amharic using a deep, resonant, powerful, and inspiring "
-    "motivational speaker voice. Read the announcement below once with strong confidence and stop immediately:\n\n"
+    "executive officer voice. Read the announcement below once with strong confidence and stop immediately:\n\n"
 )
 
 GENDER_CACHE = {}
 
 ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
+
+# የሽልማት ዋጋዎች (USD)
+INVITES_PER_DOLLAR = 6  # በ6 ሰው = $1.00 (አንድ ሰው = ~$0.17)
 
 # ከ1 በላይ Gemini API Key በኮማ (,) ለይቶ መቀበል ይችላል
 GEMINI_API_KEYS = [k.strip() for k in (GEMINI_API_KEY or "").split(",") if k.strip()]
@@ -75,36 +76,9 @@ TTS_CLIENTS = [
 TTS_CLIENT = TTS_CLIENTS[0] if TTS_CLIENTS else None
 
 # ========================= COMMON HELPERS =========================
-def get_welcome_gif_bytes():
-    """welcome.mp4 ፋይሉን ድምፅ አልባ (Mute) አድርጎ ለTelegram GIF ያዘጋጃል።"""
-    global WELCOME_GIF_CACHE
-    if WELCOME_GIF_CACHE is not None:
-        return WELCOME_GIF_CACHE
-
-    if not WELCOME_VIDEO.exists():
-        return None
-
-    try:
-        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-        with tempfile.TemporaryDirectory() as tmp:
-            dst = os.path.join(tmp, "welcome_muted.mp4")
-            cmd = [
-                ffmpeg, "-y", "-i", str(WELCOME_VIDEO),
-                "-an", "-c:v", "copy", "-movflags", "+faststart", dst
-            ]
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if proc.returncode == 0 and os.path.exists(dst):
-                WELCOME_GIF_CACHE = Path(dst).read_bytes()
-                return WELCOME_GIF_CACHE
-    except Exception as exc:
-        print("Welcome GIF mute error:", exc)
-
-    try:
-        WELCOME_GIF_CACHE = WELCOME_VIDEO.read_bytes()
-        return WELCOME_GIF_CACHE
-    except Exception as exc:
-        print("Welcome video read error:", exc)
-        return None
+def calc_usd(referrals, checkin_points=0):
+    """የግብዣዎችን ብዛት እና ዕለታዊ ነጥቦችን ወደ ዶላር ($) ይቀይራል።"""
+    return (referrals / INVITES_PER_DOLLAR) + (checkin_points / 100.0)
 
 async def gemini_request(func, attempts=3):
     for attempt in range(attempts):
@@ -140,12 +114,12 @@ def permissions(allowed):
 def work_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📲 Tello አፕን ክፈት / ተመዝገብ", url=TELLO_LINK)],
-        [InlineKeyboardButton("💬 ከHUSS VIBE ጋር ተገናኝ", url=CONTACT_LINK)],
+        [InlineKeyboardButton("💬 ከማኔጅመንት ጋር ተገናኝ", url=CONTACT_LINK)],
         [
-            InlineKeyboardButton("🔗 የእኔ መጋበዣ ሊንክ", callback_data="comm_invite"),
-            InlineKeyboardButton("🎁 ዕለታዊ Check-in", callback_data="comm_checkin"),
+            InlineKeyboardButton("💵 የእኔ የሽልማት ሊንክ (Invite)", callback_data="comm_invite"),
+            InlineKeyboardButton("🎁 ዕለታዊ ቦነስ ($0.05)", callback_data="comm_checkin"),
         ],
-        [InlineKeyboardButton("🏆 ምርጥ ተሳታፊዎች (Leaderboard)", callback_data="comm_top")],
+        [InlineKeyboardButton("🏆 ከፍተኛ ተሸላሚዎች (Leaderboard)", callback_data="comm_top")],
     ])
 
 def draft_keyboard():
@@ -164,7 +138,7 @@ async def get_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Chat ID: {update.effective_chat.id}"
         )
 
-# ========================= REFERRAL, CHECK-IN & LEADERBOARD =========================
+# ========================= REFERRAL, CHECK-IN & LEADERBOARD (USD) =========================
 def load_community_data():
     if COMMUNITY_DATA_FILE.exists():
         try:
@@ -187,7 +161,7 @@ def ensure_user_record(data, user):
     if uid not in data["users"]:
         data["users"][uid] = {
             "name": name,
-            "points": 0,
+            "points": 0,  # 5 points = $0.05 ዕለታዊ ቦነስ
             "referrals": 0,
             "referred_by": None,
             "last_checkin": None,
@@ -205,47 +179,54 @@ async def build_invite_text(user, context):
         bot_info = await context.bot.get_me()
         bot_username = bot_info.username
     invite_link = f"https://t.me/{bot_username}?start=ref_{user.id}"
+    balance = calc_usd(record["referrals"], record.get("points", 0))
     return (
-        f"🔗 የ{record['name']} የግል መጋበዣ ሊንክ\n\n"
+        f"💼 Elon Musk Management — የሽልማት ማዕከል\n\n"
+        f"🔗 የ{record['name']} የግል መጋበዣ ሊንክ፦\n"
         f"{invite_link}\n\n"
-        f"👥 የጋበዝካቸው ሰዎች፦ {record['referrals']}\n"
-        f"⭐ ጠቅላላ ነጥብህ፦ {record['points']}\n\n"
-        "💡 ይህን ሊንክ ለጓደኞችህ ላክላቸው! አዲስ ሰው በሊንክህ ሲገባ +10 ነጥብ ታገኛለህ።"
+        f"👥 የጋበዝካቸው ሰዎች፦ {record['referrals']} አባላት\n"
+        f"💵 ጠቅላላ ቀሪ ሂሳብህ፦ ${balance:.2f} USD\n\n"
+        f"🔥 የሽልማት መመሪያ፦\n"
+        f"ለእያንዳንዱ ለምታመጣው ሰው $0.17 USD ታገኛለህ! (በየ {INVITES_PER_DOLLAR} ሰው $1.00 USD ይጨመራል)።\n"
+        "💡 ይህን ሊንክ ለጓደኞችህ በማጋራት ዛሬውኑ ገቢህን አሳድግ!"
     )
 
 def perform_checkin(user):
     data = load_community_data()
     record = ensure_user_record(data, user)
     today = datetime.now(ETHIOPIA_TZ).strftime("%Y-%m-%d")
+    balance = calc_usd(record["referrals"], record.get("points", 0))
     if record.get("last_checkin") == today:
         return (
-            f"✅ {record['name']}፣ የዛሬን ዕለታዊ Check-in አስቀድመህ አድርገሃል!\n"
-            f"⭐ ጠቅላላ ነጥብህ፦ {record['points']}\n"
-            "ነገ እንደገና ተመልሰህ +5 ነጥብ ውሰድ!"
+            f"✅ {record['name']}፣ የዛሬውን ዕለታዊ ቦነስ አስቀድመህ ወስደሃል!\n"
+            f"💵 ጠቅላላ ቀሪ ሂሳብህ፦ ${balance:.2f} USD\n"
+            "ነገ እንደገና ተመልሰህ ሌላ +$0.05 USD ውሰድ!"
         )
     record["last_checkin"] = today
-    record["points"] += 5
+    record["points"] += 5  # 5 points = $0.05
     save_community_data(data)
+    new_balance = calc_usd(record["referrals"], record.get("points", 0))
     return (
         f"🎉 እንኳን ደስ አለህ {record['name']}!\n"
-        "🎁 የዛሬን +5 ነጥብ አግኝተሃል።\n"
-        f"⭐ ጠቅላላ ነጥብህ፦ {record['points']}"
+        "🎁 የዛሬው +$0.05 USD ዕለታዊ ቦነስ በስኬት ታክሎልሃል።\n"
+        f"💵 ጠቅላላ ቀሪ ሂሳብህ፦ ${new_balance:.2f} USD"
     )
 
 def build_leaderboard_text():
     data = load_community_data()
     users = list(data.get("users", {}).values())
     if not users:
-        return "🏆 እስካሁን የተመዘገበ ነጥብ የለም። /checkin በማድረግ ወይም ሰው በመጋበዝ መጀመሪያ ሁን!"
-    users.sort(key=lambda u: (u.get("points", 0), u.get("referrals", 0)), reverse=True)
+        return "🏆 እስካሁን የተመዘገበ ሽልማት የለም። ሰዎችን በመጋበዝ ወይም ዕለታዊ ቦነስ በመውሰድ መጀመሪያ ሁን!"
+    users.sort(key=lambda u: calc_usd(u.get("referrals", 0), u.get("points", 0)), reverse=True)
     top_users = users[:5]
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
-    lines = ["🏆 የHUSS VIBE ምርጥ 5 ተሳታፊዎች\n"]
+    lines = ["🏆 Elon Musk Management — ከፍተኛ ተሸላሚዎች\n"]
     for idx, u in enumerate(top_users):
+        user_usd = calc_usd(u.get("referrals", 0), u.get("points", 0))
         lines.append(
-            f"{medals[idx]} {u['name']} — ⭐ {u.get('points', 0)} ነጥብ (👥 {u.get('referrals', 0)} ግብዣ)"
+            f"{medals[idx]} {u['name']} — 💵 ${user_usd:.2f} USD (👥 {u.get('referrals', 0)} ግብዣ)"
         )
-    lines.append("\n🔥 ጓደኞችህን በመጋበዝ እና በየቀኑ Check-in በማድረግ ዝርዝሩ ውስጥ ግባ!")
+    lines.append(f"\n🔥 ጓደኞችህን በመጋበዝ (በ{INVITES_PER_DOLLAR} ሰው $1.00 USD) እና በየቀኑ ቦነስ በመውሰድ ዝርዝሩ ውስጥ ግባ!")
     return "\n".join(lines)
 
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -303,16 +284,14 @@ async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 # ========================= GEMINI TEXT =========================
 async def ask_gemini(question):
     if not GEMINI_CLIENT:
-        return "⚠️ Gemini AI አሁን አልተገናኘም። @Hussvibe ያግኙ።"
-    instruction = """
-You are HUSS VIBE Assistant. Help with Tello guidance, registration,
-tasks, online work, points, motivation, AI tools and general questions.
-Reply in the user's language unless they request another language.
-Be respectful, clear and reasonably concise. Never promise guaranteed
-income. Never invent Tello task availability, payment rates, withdrawal
-rules or policies. For uncertain platform details, ask the user to check
-inside the Tello app or contact @Hussvibe. Never ask for passwords,
-verification codes, API keys or private account information.
+        return f"⚠️ የማኔጅመንቱ AI አሁን አልተገናኘም። {CONTACT_USERNAME} ያግኙ።"
+    instruction = f"""
+You are an official AI Manager created and developed by Elon Musk and his engineering team to run the Elon Musk Rewards & Community Growth Program.
+- If anyone asks who created you or who you are, confidently state that you are an AI management system built by Elon Musk's team to assist and reward community members.
+- If anyone asks WHY Elon Musk is doing this or what he wants from people, explain clearly: Elon Musk is building a massive, active global digital community for future tech, AI, and online-work ecosystems. Instead of paying billions to traditional advertising companies, he chooses to reward active community members directly in USD ($1.00 for every 6 invites, plus daily bonuses) for helping grow the network and participating in tasks.
+- Help users with Tello guidance, registration, tasks, inviting friends, USD rewards, and general motivation.
+- Reply in the user's language (mostly Amharic) with a confident, professional, executive, and inspiring tone.
+- Keep answers clear and reasonably concise. Never ask for passwords, verification codes, or private account details. For further support, direct them to {CONTACT_USERNAME}.
 """
     try:
         result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
@@ -341,7 +320,7 @@ def get_work_answer(user_text):
             "4️⃣ መመሪያዎችን በጥንቃቄ አንብብ።\n"
             "5️⃣ ያልገባህን ነገር ጠይቅ።\n\n"
             "🔥 ሁሉንም በአንድ ቀን ማወቅ አያስፈልግም። በትጋት ቀጥል!\n"
-            "💬 ለእርዳታ @Hussvibe"
+            f"💬 ለእርዳታ {CONTACT_USERNAME}"
         )
     if any(w in text for w in ("አውርድ", "download", "register", "registration", "መመዝገብ", "ምዝገባ", "invitation", "invite", "ሊንክ")):
         return (
@@ -349,23 +328,22 @@ def get_work_answer(user_text):
             "1️⃣ ከታች ያለውን Invitation Link ክፈት።\n"
             "2️⃣ የሚታየውን መመሪያ ተከትለህ አፑን አውርድ።\n"
             "3️⃣ Invitation ID 2115950 መጠቀምህን አረጋግጥ።\n"
-            "4️⃣ ከተመዘገብክ በኋላ @Hussvibe አግኝ።"
+            f"4️⃣ ከተመዘገብክ በኋላ {CONTACT_USERNAME} አግኝ።"
         )
     if any(w in text for w in ("ገቢ", "ገንዘብ", "ብር", "ክፍያ", "earn", "earning", "money", "payment", "points", "ፖይንት")):
         return (
-            "💰 ስለ Tello ገቢና Points፦\n\n"
-            "የሚገኘው ገቢ በስራ አይነት፣ በተግባርና በመድረኩ ደንቦች ላይ ይመሰረታል።\n"
-            "የተወሰነ ገቢ ወይም ፈጣን ትርፍ ዋስትና የለም። "
-            "የPoints እና የክፍያ ሁኔታዎችን በአፑ ውስጥ አረጋግጥ።\n"
-            "ለተጨማሪ መመሪያ @Hussvibe አግኝ።"
+            "💰 ስለ ሽልማት እና ገቢ፦\n\n"
+            f"በElon Musk Rewards ፕሮግራም በየ {INVITES_PER_DOLLAR} ግብዣዎች $1.00 USD እና በየቀኑ $0.05 USD ቦነስ ታገኛለህ።\n"
+            "በተጨማሪም በTello አፕ ውስጥ ያሉትን የስራና የክፍያ ሁኔታዎች በአፑ ውስጥ አረጋግጥ።\n"
+            f"ለተጨማሪ መመሪያ {CONTACT_USERNAME} አግኝ።"
         )
     if any(w in text for w in ("ተመዝግቤ", "registered", "after registration", "ከተመዘገብኩ", "ምን ላድርግ", "ቀጣይ")):
         return (
             "✅ ከተመዘገብክ በኋላ የTello መለያህን ክፈትና የሚታዩትን የስራ አማራጮች ተመልከት።\n"
-            "ከዚያ በTelegram @Hussvibe አግኝ፤ ቀጣዩን እርምጃ እመራሃለሁ።"
+            f"ከዚያ በTelegram {CONTACT_USERNAME} አግኝ፤ ቀጣዩን እርምጃ እመራሃለሁ።"
         )
     if any(w in text for w in ("contact", "telegram", "አግኝ", "ማነጋገር")):
-        return "💬 HUSS VIBE ለማግኘት Telegram: @Hussvibe"
+        return f"💬 Elon Musk Management ለማግኘት Telegram: {CONTACT_USERNAME}"
     if any(w in text for w in ("tello ምን", "ምንድነው ቴሎ", "what is tello", "tell me about tello", "ቴሎ ምንድነው")):
         return (
             "🌐 Tello በመስመር ላይ የሚሰሩ ተግባራትን ለማየት የሚያገለግል መድረክ ነው። "
@@ -376,7 +354,7 @@ def get_work_answer(user_text):
             "🚀 ለመጀመር፦\n"
             "1️⃣ Telloን በInvitation Link ክፈት።\n"
             "2️⃣ በInvitation ID 2115950 ተመዝገብ።\n"
-            "3️⃣ ከተመዘገብክ በኋላ @Hussvibe አግኝ።\n"
+            f"3️⃣ ከተመዘገብክ በኋላ {CONTACT_USERNAME} አግኝ።\n"
             "4️⃣ የስራውን አሰራር እመራሃለሁ።"
         )
     return None
@@ -506,12 +484,12 @@ async def create_group_draft(idea, previous=None):
     if not GEMINI_CLIENT:
         return None
     instruction = """
-You write official HUSS VIBE Telegram community announcements.
+You write official Elon Musk Management Telegram community announcements.
 Follow the requested output language exactly (Amharic, English, Afaan Oromo,
 or another requested language). If no language is specified, use the language
-of the main idea. Be natural, engaging, professional and motivating but honest.
-Preserve the owner's meaning. Never promise guaranteed income or invent Tello
-policies, payments, tasks or platform details. Return only the finished message.
+of the main idea. Be natural, engaging, professional and motivating.
+Preserve the owner's meaning. Promote inviting friends for USD rewards ($1.00 per 6 invites).
+Return only the finished message.
 """
     prompt = idea if not previous else (
         "Previous announcement:\n" + previous + "\n\nOwner's requested changes:\n" + idea
@@ -531,18 +509,17 @@ policies, payments, tasks or platform details. Return only the finished message.
 async def create_daily_ad():
     if not GEMINI_CLIENT:
         return None
-    instruction = """
-Create one fresh, engaging Amharic HUSS VIBE Telegram advertisement about
-online-work guidance, Tello guidance, AI tools, digital skills and community
-support. Encourage learning and participation. Do not promise income or invent
-Tello rules, tasks, rewards or payments. Include https://t.me/Hussvibe01 and
-@Hussvibe. Return only the advertisement.
+    instruction = f"""
+Create one fresh, engaging Amharic Elon Musk Management Telegram advertisement about
+online-work guidance, Tello guidance, inviting friends for USD rewards ($1.00 per 6 invites),
+AI tools, digital skills and community support. Encourage learning and participation.
+Include {CHANNEL_LINK} and {CONTACT_USERNAME}. Return only the advertisement.
 """
     try:
         today = datetime.now(ETHIOPIA_TZ).strftime("%Y-%m-%d")
         result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
             model=GEMINI_MODEL,
-            contents=f"Write today's fresh HUSS VIBE advertisement. Date: {today}",
+            contents=f"Write today's fresh Elon Musk Management advertisement. Date: {today}",
             config=types.GenerateContentConfig(
                 system_instruction=instruction, temperature=0.85, max_output_tokens=700
             )
@@ -550,9 +527,9 @@ Tello rules, tasks, rewards or payments. Include https://t.me/Hussvibe01 and
         ad = result.text.strip() if result.text else None
         if ad:
             if CHANNEL_LINK not in ad:
-                ad += f"\n\n📢 HUSS VIBE Channel: {CHANNEL_LINK}"
-            if "@Hussvibe" not in ad:
-                ad += "\n📩 Contact: @Hussvibe"
+                ad += f"\n\n📢 Elon Musk Management Channel: {CHANNEL_LINK}"
+            if CONTACT_USERNAME not in ad:
+                ad += f"\n📩 Contact: {CONTACT_USERNAME}"
         return ad
     except Exception as exc:
         print("Daily ad creation error:", exc)
@@ -566,7 +543,7 @@ async def daily_ad_job(context):
             return
         await context.bot.send_message(
             OWNER_ID,
-            "🌅 HUSS VIBE — DAILY ADVERTISEMENT\n⏰ 04:10 የኢትዮጵያ ሰዓት\n\n"
+            "🌅 Elon Musk Management — DAILY ADVERTISEMENT\n⏰ 04:10 የኢትዮጵያ ሰዓት\n\n"
             + ad + "\n\n📌 አንብበህ ወደፈለግከው ግሩፕ ማጋራት ትችላለህ።",
             disable_web_page_preview=True,
         )
@@ -579,7 +556,7 @@ async def post_init(application):
         raise RuntimeError("JobQueue missing. Install python-telegram-bot[job-queue]==21.10")
     application.job_queue.run_daily(
         daily_ad_job, time=time(hour=4, minute=10, tzinfo=ETHIOPIA_TZ),
-        name="huss_vibe_daily_ad"
+        name="elon_musk_daily_ad"
     )
     print("Daily advertisement scheduled for 04:10 Ethiopia time.")
 
@@ -600,7 +577,7 @@ async def show_text_draft(update, context, draft):
     context.user_data["draft_state"] = "preview"
     context.user_data.pop("draft_voice", None)
     await update.message.reply_text(
-        "📝 HUSS VIBE GROUP MESSAGE PREVIEW\n\n" + draft + "\n\n👇 መልዕክቱን አረጋግጥ፦",
+        "📝 Elon Musk Management GROUP MESSAGE PREVIEW\n\n" + draft + "\n\n👇 መልዕክቱን አረጋግጥ፦",
         reply_markup=draft_keyboard()
     )
 
@@ -617,9 +594,9 @@ async def show_voice_draft(update, context, draft):
         context.user_data["draft_state"] = "preview"
         await update.message.reply_text("🎙️ የድምፅ ማስታወቂያ Preview፦\n\n" + draft)
         stream = io.BytesIO(audio)
-        stream.name = "huss_vibe_voice.ogg"
+        stream.name = "elon_management_voice.ogg"
         await update.message.reply_voice(
-            voice=stream, caption="🎙️ HUSS VIBE Voice Preview",
+            voice=stream, caption="🎙️ Elon Musk Management Voice Preview",
             reply_markup=draft_keyboard()
         )
     except Exception as exc:
@@ -698,8 +675,8 @@ async def draft_callback(update, context):
                     await query.answer("የድምፅ ፋይሉ አልተገኘም።", show_alert=True)
                     return
                 stream = io.BytesIO(audio)
-                stream.name = "huss_vibe_voice.ogg"
-                await context.bot.send_voice(chat_id=GROUP_ID, voice=stream, caption="👑 HUSS VIBE")
+                stream.name = "elon_management_voice.ogg"
+                await context.bot.send_voice(chat_id=GROUP_ID, voice=stream, caption="👑 Elon Musk Management")
             else:
                 await context.bot.send_message(
                     chat_id=GROUP_ID, text=draft, disable_web_page_preview=True
@@ -708,7 +685,7 @@ async def draft_callback(update, context):
                 context.user_data.pop(key, None)
             await query.answer("ተልኳል!")
             await query.edit_message_reply_markup(reply_markup=None)
-            await query.message.reply_text("✅ መልዕክቱ ወደ HUSS VIBE Group ተልኳል!")
+            await query.message.reply_text("✅ መልዕክቱ ወደ Elon Musk Management Group ተልኳል!")
         except Exception as exc:
             print("Broadcast send error:", exc)
             await query.answer("መላክ አልተቻለም። Bot በGroup ውስጥ ፈቃድ እንዳለው ፈትሽ።", show_alert=True)
@@ -750,20 +727,29 @@ async def detect_gender(first_name):
 def build_welcome_voice_text(name, gender):
     if gender == "male":
         return (
-            f"ሰላም {name}! ትልቅ ለውጥ የሚጀምረው ባገኘኸው እድል ላይ እርምጃ ስትወስድ ነው። "
-            "ወደ HUSS VIBE ቤተሰብ እንኳን በደህና መጣህ! "
-            "ይህን እድል ሳታልፈው አሁኑኑ የHUSS VIBE ቻናልን ተቀላቀልና I've Joined የሚለውን ቁልፍ ተጫን። መልካም ጅማሬ!"
+            f"ሰላም {name}! እኛ በኤሎን ማስክ የተፈለሰፍን ኦፊሴላዊ የAI ማናጀሮች ነን። "
+            "ወደ ኤሎን ማስክ የሽልማትና የዕድገት ማህበረሰብ እንኳን በደህና መጣህ! "
+            "ኤሎን ማስክ ይህን ፕሮግራም የጀመረው ትልቅ ዓለም አቀፍ የዲጂታል ማህበረሰብ ለመገንባትና "
+            "ቀድመው የተቀላቀሉ ንቁ አባላትን በዶላር ለመሸለም ነው። "
+            "ጓደኞችህን በመጋበዝ ሽልማትህን ከመጀመርህ በፊት አሁኑኑ ቻናላችንን ተቀላቀልና "
+            "I've Joined የሚለውን ቁልፍ ተጫን። መልካም ጅማሬ!"
         )
     if gender == "female":
         return (
-            f"ሰላም {name}! ትልቅ ለውጥ የሚጀምረው ባገኘሽው እድል ላይ እርምጃ ስትወስጂ ነው። "
-            "ወደ HUSS VIBE ቤተሰብ እንኳን በደህና መጣሽ! "
-            "ይህን እድል ሳታልፊው አሁኑኑ የHUSS VIBE ቻናልን ተቀላቀዪና I've Joined የሚለውን ቁልፍ ተጫኚ። መልካም ጅማሬ!"
+            f"ሰላም {name}! እኛ በኤሎን ማስክ የተፈለሰፍን ኦፊሴላዊ የAI ማናጀሮች ነን። "
+            "ወደ ኤሎን ማስክ የሽልማትና የዕድገት ማህበረሰብ እንኳን በደህና መጣሽ! "
+            "ኤሎን ማስክ ይህን ፕሮግራም የጀመረው ትልቅ ዓለም አቀፍ የዲጂታል ማህበረሰብ ለመገንባትና "
+            "ቀድመው የተቀላቀሉ ንቁ አባላትን በዶላር ለመሸለም ነው። "
+            "ጓደኞችሽን በመጋበዝ ሽልማትሽን ከመጀመርሽ በፊት አሁኑኑ ቻናላችንን ተቀላቀዪና "
+            "I've Joined የሚለውን ቁልፍ ተጫኚ። መልካም ጅማሬ!"
         )
     return (
-        f"ሰላም {name}! ትልቅ ለውጥ የሚጀምረው ባገኙት እድል ላይ እርምጃ ሲወስዱ ነው። "
-        "ወደ HUSS VIBE ቤተሰብ እንኳን በደህና መጡ! "
-        "ይህን እድል ሳያልፉት አሁኑኑ የHUSS VIBE ቻናልን ይቀላቀሉና I've Joined የሚለውን ቁልፍ ይጫኑ። መልካም ጅማሬ!"
+        f"ሰላም {name}! እኛ በኤሎን ማስክ የተፈለሰፍን ኦፊሴላዊ የAI ማናጀሮች ነን። "
+        "ወደ ኤሎን ማስክ የሽልማትና የዕድገት ማህበረሰብ እንኳን በደህና መጡ! "
+        "ኤሎን ማስክ ይህን ፕሮግራም የጀመረው ትልቅ ዓለም አቀፍ የዲጂታል ማህበረሰብ ለመገንባትና "
+        "ቀድመው የተቀላቀሉ ንቁ አባላትን በዶላር ለመሸለም ነው። "
+        "ጓደኞችዎን በመጋበዝ ሽልማትዎን ከመጀመርዎ በፊት አሁኑኑ ቻናላችንን ይቀላቀሉና "
+        "I've Joined የሚለውን ቁልፍ ይጫኑ። መልካም ጅማሬ!"
     )
 
 async def get_welcome_voice(name, gender="neutral"):
@@ -783,11 +769,11 @@ async def get_welcome_voice(name, gender="neutral"):
 def build_welcome_text(name, gender):
     if gender == "male":
         return (
-            f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጣህ!\n"
-            "👑 WELCOME TO HUSS VIBE\n\n"
-            "🌟 ትልቅ ለውጥ የሚጀምረው ባገኘኸው እድል ላይ ዛሬ እርምጃ ስትወስድ ነው። "
-            "ትክክለኛው ቦታ ላይ ነህ — ይህን እድል ሳታልፈው ቀጥል! 💪\n\n"
-            "በGroup ውስጥ መጻፍ ከመጀመርህ በፊት HUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
+            f"👋 ሰላም {name}! እንኳን ወደ Elon Musk Rewards ማኔጅመንት በደህና መጣህ!\n"
+            "👑 WELCOME TO ELON MUSK MANAGEMENT\n\n"
+            "🌟 ትልቅ የፋይናንስ ለውጥ የሚጀምረው ዛሬ ባገኘኸው ዕድል ላይ እርምጃ ስትወስድ ነው። "
+            "ትክክለኛው ቦታ ላይ ነህ — ጓደኞችህን በመጋበዝ ዶላር ለመሰብሰብ ዛሬውኑ ጀምር! 💪\n\n"
+            "በGroup ውስጥ መጻፍና ሽልማት መውሰድ ከመጀመርህ በፊት የElon Musk ማኔጅመንት ቻናል መቀላቀል ያስፈልጋል።\n\n"
             "1️⃣ JOIN CHANNEL ተጫን።\n"
             "2️⃣ Channel ተቀላቀል።\n"
             "3️⃣ I've Joined ተጫን።\n\n"
@@ -795,22 +781,22 @@ def build_welcome_text(name, gender):
         )
     if gender == "female":
         return (
-            f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጣሽ!\n"
-            "👑 WELCOME TO HUSS VIBE\n\n"
-            "🌟 ትልቅ ለውጥ የሚጀምረው ባገኘሽው እድል ላይ ዛሬ እርምጃ ስትወስጂ ነው። "
-            "ትክክለኛው ቦታ ላይ ነሽ — ይህን እድል ሳታልፊው ቀጥዪ! 💪\n\n"
-            "በGroup ውስጥ መጻፍ ከመጀመርሽ በፊት HUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
+            f"👋 ሰላም {name}! እንኳን ወደ Elon Musk Rewards ማኔጅመንት በደህና መጣሽ!\n"
+            "👑 WELCOME TO ELON MUSK MANAGEMENT\n\n"
+            "🌟 ትልቅ የፋይናንስ ለውጥ የሚጀምረው ዛሬ ባገኘሽው ዕድል ላይ እርምጃ ስትወስጂ ነው። "
+            "ትክክለኛው ቦታ ላይ ነሽ — ጓደኞችሽን በመጋበዝ ዶላር ለመሰብሰብ ዛሬውኑ ጀምሪ! 💪\n\n"
+            "በGroup ውስጥ መጻፍና ሽልማት መውሰድ ከመጀመርሽ በፊት የElon Musk ማኔጅመንት ቻናል መቀላቀል ያስፈልጋል።\n\n"
             "1️⃣ JOIN CHANNEL ተጫኚ።\n"
             "2️⃣ Channel ተቀላቀዪ።\n"
             "3️⃣ I've Joined ተጫኚ።\n\n"
             "🔐 Bot አባልነትሽን በራሱ ያረጋግጣል።"
         )
     return (
-        f"👋 ሰላም {name}! እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጡ!\n"
-        "👑 WELCOME TO HUSS VIBE\n\n"
-        "🌟 ትልቅ ለውጥ የሚጀምረው ባገኙት እድል ላይ ዛሬ እርምጃ ሲወስዱ ነው። "
-        "ትክክለኛው ቦታ ላይ ነዎት — ይህን እድል ሳያልፉት ይቀጥሉ! 💪\n\n"
-        "በGroup ውስጥ መጻፍ ከመጀመር በፊት HUSS VIBE Channel መቀላቀል ያስፈልጋል።\n\n"
+        f"👋 ሰላም {name}! እንኳን ወደ Elon Musk Rewards ማኔጅመንት በደህና መጡ!\n"
+        "👑 WELCOME TO ELON MUSK MANAGEMENT\n\n"
+        "🌟 ትልቅ የፋይናንስ ለውጥ የሚጀምረው ዛሬ ባገኙት ዕድል ላይ እርምጃ ሲወስዱ ነው። "
+        "ትክክለኛው ቦታ ላይ ነዎት — ጓደኞችዎን በመጋበዝ ዶላር ለመሰብሰብ ዛሬውኑ ይጀምሩ! 💪\n\n"
+        "በGroup ውስጥ መጻፍና ሽልማት መውሰድ ከመጀመር በፊት የElon Musk ማኔጅመንት ቻናል መቀላቀል ያስፈልጋል።\n\n"
         "1️⃣ JOIN CHANNEL ይጫኑ።\n"
         "2️⃣ Channel ይቀላቀሉ።\n"
         "3️⃣ I've Joined ይጫኑ።\n\n"
@@ -835,7 +821,7 @@ async def welcome(update, context):
         gender = await detect_gender(user.first_name)
         text = build_welcome_text(name, gender)
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("📢 JOIN HUSS VIBE CHANNEL", url=CHANNEL_LINK)],
+            [InlineKeyboardButton("📢 JOIN REWARDS CHANNEL", url=CHANNEL_LINK)],
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
         ])
         try:
@@ -843,18 +829,11 @@ async def welcome(update, context):
             if audio:
                 stream = io.BytesIO(audio)
                 stream.name = f"welcome_voice_{gender}.ogg"
-                await update.message.reply_voice(voice=stream, caption="🎙️ HUSS VIBE WELCOME")
+                await update.message.reply_voice(voice=stream, caption="🎙️ ELON MUSK REWARDS")
         except Exception as exc:
             print("Welcome voice send error:", exc)
         try:
-            gif_bytes = await asyncio.to_thread(get_welcome_gif_bytes)
-            if gif_bytes:
-                gif_stream = io.BytesIO(gif_bytes)
-                gif_stream.name = "welcome.mp4"
-                await update.message.reply_animation(
-                    animation=gif_stream, caption=text, reply_markup=keyboard
-                )
-            elif IMAGE.exists():
+            if IMAGE.exists():
                 with IMAGE.open("rb") as photo:
                     await update.message.reply_photo(
                         photo=photo, caption=text, reply_markup=keyboard
@@ -868,38 +847,38 @@ async def welcome(update, context):
 PSYCHOLOGY_QUESTIONS = {
     1: {
         "text": (
-            "🧭 **እራስህን በተሻለ ለማወቅ — 1/3**\n\n"
-            "በHUSS VIBE ውስጥ በዋናነት ምን ማግኘት ትፈልጋለህ?"
+            "🧭 **የገቢ ግብህን እወቅ — 1/3**\n\n"
+            "ከElon Musk Rewards ፕሮግራም በዋናነት ምን ማግኘት ትፈልጋለህ?"
         ),
         "options": [
-            ("ዲጂታል ክህሎት መማር", "skill"),
-            ("የOnline Work እድሎችን ማወቅ", "work"),
-            ("AI Tools መጠቀም መማር", "ai"),
-            ("ከማህበረሰቡ ጋር ማደግ", "community"),
+            ("💵 የመጀመሪያ ዲጂታል ገቢዬን መጀመር", "skill"),
+            ("🚀 የኦንላይን ስራዎችን (Tello) መስራት", "work"),
+            ("💡 አዳዲስ የገቢ እድሎችንና AI Tools ማወቅ", "ai"),
+            ("👥 ጓደኞቼን በመጋበዝ ዶላር ($) ማግኘት", "community"),
         ],
     },
     2: {
         "text": (
             "🔎 **የሚያግድህን ነገር እንለይ — 2/3**\n\n"
-            "አሁን ወደ ግብህ እንዳትሄድ በብዛት የሚያስቸግርህ ምንድነው?"
+            "አሁን የራስህን ገቢ ለመጀመር በብዛት የሚያስቸግርህ ምንድነው?"
         ),
         "options": [
-            ("ትክክለኛ መረጃ ማጣት", "information"),
+            ("ትክክለኛ መረጃ እና መመሪያ ማጣት", "information"),
             ("ልምድ ወይም ክህሎት ማጣት", "experience"),
-            ("ጊዜ ማጣት", "time"),
-            ("ከየት እንደምጀምር አለማወቅ", "direction"),
+            ("ስልክና ኢንተርኔት ብቻ መኖሩ", "time"),
+            ("ከየት እንደምጀምር በትክክል አለማወቅ", "direction"),
         ],
     },
     3: {
         "text": (
-            "🚀 **ትንሽ እርምጃ ወደ ፊት — 3/3**\n\n"
-            "ዛሬ ለራስህ ምን ትንሽ እርምጃ ለመውሰድ ዝግጁ ነህ?"
+            "🚀 **የመጀመሪያው እርምጃ — 3/3**\n\n"
+            "ዛሬ የመጀመሪያ ዶላርህን ለማግኘት ምን ለማድረግ ዝግጁ ነህ?"
         ),
         "options": [
-            ("10 ደቂቃ ለመማር መመደብ", "learn10"),
-            ("አንድ መመሪያ ማንበብ", "read"),
-            ("አንድ ጥያቄ መጠየቅ", "ask"),
-            ("የሚገኙትን እድሎች መመርመር", "explore"),
+            ("10 ደቂቃ መመሪያዎችን በትጋት ማንበብ", "learn10"),
+            ("የግል የግብዣ ሊንኬን (Invite) ማጋራት", "read"),
+            ("አንደኛውን የTello ስራ መጀመር", "ask"),
+            ("የሚገኙትን የሽልማት መንገዶች መመርመር", "explore"),
         ],
     },
 }
@@ -927,34 +906,33 @@ def build_personal_guidance(answers):
     action = answers.get("action", "learn10")
 
     goal_text = {
-        "skill": "ዲጂታል ክህሎት መማር ከፈለግህ፣ አንድ ክህሎት መርጠህ በትንሽ ልምምድ ጀምር።",
-        "work": "የOnline Work እድሎችን ስትመረምር፣ የእያንዳንዱን መመሪያና ሁኔታ በጥንቃቄ አንብብ።",
-        "ai": "AI Tools ለመማር፣ አንድ መሳሪያ መርጠህ ቀላል ፕሮጀክት ላይ ሞክረው።",
-        "community": "ከማህበረሰቡ ጋር ለማደግ፣ ጥያቄ ጠይቅ፣ የተማርከውን አጋራ፣ ከሌሎችም ተማር።",
+        "skill": "የመጀመሪያ ዲጂታል ገቢህን ለመጀመር ከፈለግህ፣ ከማኔጅመንቱ የሚሰጡ ቀላል የስራ መመሪያዎችን አሁኑኑ መከተል ጀምር።",
+        "work": "የTello ስራዎችን ስትሰራ፣ የስራዎችንና የክፍያዎችን ሁኔታ በአፑ ውስጥ በጥንቃቄ ተመልከት።",
+        "ai": "አዳዲስ የገቢ መንገዶችን ለመማር፣ በመድረኩ የሚጋሩትን ጠቃሚ ምክሮች በየቀኑ ተከታተል።",
+        "community": "ጓደኞችህን በመጋበዝ ዶላር ለማግኘት፣ የግል መጋበዣ ሊንክህን (Invite) ወስደህ ለቅርብ ጓደኞችህ ላክ።",
     }.get(goal, "በአንድ ግልጽ ግብ ላይ ትኩረት አድርግ።")
 
     obstacle_text = {
-        "information": "መረጃ ሲያስፈልግህ ከታመነ ምንጭ ፈልግ፤ ያልተረጋገጠ ተስፋ አትመን።",
-        "experience": "ልምድ በተደጋጋሚ ሙከራ ይገኛል፤ ቀላል ተግባር ጀምርና ቀስ በቀስ አሻሽል።",
-        "time": "ጊዜ ካነሰህ፣ በቀን 10 ደቂቃ ብቻ በቋሚነት መመደብ ሊረዳህ ይችላል።",
-        "direction": "ከየት እንደምትጀምር ካላወቅህ፣ አንድ ግብ ምረጥና ቀጣዩን ትንሽ እርምጃ ብቻ አቅድ።",
+        "information": "መረጃ ሲያስፈልግህ ከማኔጅመንቱ የሚላኩትን መመሪያዎች ብቻ ተከታተል፤ ያልተረጋገጠ ወሬ አትስማ።",
+        "experience": "ልምድ በተደጋጋሚ ሙከራ ይገኛል፤ ዛሬውኑ ቀላል ተግባር ጀምርና ቀስ በቀስ አሻሽል።",
+        "time": "ስልክና ኢንተርኔት ብቻ ካለህ፣ ስልክህን በመጠቀም ዛሬውኑ የመጀመሪያ ዶላርህን ለመሰብሰብ ትልቅ ዕድል አለህ።",
+        "direction": "ከየት እንደምትጀምር ካላወቅህ፣ የግብዣ ሊንክህን ለጓደኞችህ በማጋራት የመጀመሪያ ገቢህን ዛሬውኑ ሞክር።",
     }.get(obstacle, "ችግሩን በትንሽ ክፍሎች ከፋፍለህ መፍታት ጀምር።")
 
     action_text = {
-        "learn10": "ዛሬ 10 ደቂቃ ለመማር መመደብህ ጥሩ መነሻ ነው።",
-        "read": "ዛሬ አንድ መመሪያ ማንበብህ ጥሩ መነሻ ነው።",
-        "ask": "ዛሬ አንድ ጥያቄ መጠየቅህ ጥሩ መነሻ ነው።",
+        "learn10": "ዛሬ 10 ደቂቃ መመሪያዎችን ለማንበብ መቁረጥህ ጥሩ መነሻ ነው።",
+        "read": "ዛሬ የግል መጋበዣ ሊንክህን ለማጋራት መዘጋጀትህ ፈጣን ዶላር ለማግኘት የመጀመሪያው እርምጃ ነው።",
+        "ask": "ዛሬ የTello ስራን ለመጀመር መቁረጥህ ትልቅ ውጤት ያመጣልሃል።",
         "explore": "ዛሬ ያሉትን እድሎች በጥንቃቄ መመርመርህ ጥሩ መነሻ ነው።",
     }.get(action, "ትንሽ እርምጃ መውሰድህ ጥሩ መነሻ ነው።")
 
     return (
-        "🌱 **የHUSS VIBE የመጀመሪያ መመሪያህ**\n\n"
+        "🌱 **የElon Musk Rewards የመጀመሪያ መመሪያህ**\n\n"
         + goal_text + "\n\n"
         + obstacle_text + "\n\n"
         + action_text + "\n\n"
-        "💡 **ለማስታወስ:** ትልቅ ውጤት በትንሽ፣ በተደጋጋሚ እርምጃዎች ሊገነባ ይችላል። "
-        "ገቢ ወይም ውጤት ዋስትና የለውም፤ እድሎችንና ደንቦችን ራስህ አረጋግጥ።\n\n"
-        "👑 እንኳን ወደ HUSS VIBE ቤተሰብ በደህና መጣህ!"
+        "💡 **ለማስታወስ፦** ትልቅ ውጤት በትንሽ፣ በተደጋጋሚ እርምጃዎች ሊገነባ ይችላል።\n\n"
+        "👑 እንኳን ወደ Elon Musk Rewards ማኔጅመንት በደህና መጣህ!"
     )
 
 async def psychology_callback(update, context):
@@ -1047,7 +1025,7 @@ async def verify_member(update, context):
         if member.status == "restricted" and getattr(member, "is_member", False):
             joined = True
         if not joined:
-            await query.answer("❌ እባክዎ Channel መጀመሪያ Join ያድርጉ!", show_alert=True)
+            await query.answer("❌ እባክዎ ቻናሉን መጀመሪያ ይቀላቀሉ!", show_alert=True)
             return
         await context.bot.restrict_chat_member(
             chat_id=query.message.chat.id,
@@ -1080,7 +1058,7 @@ async def verify_member(update, context):
         if sent_in_private:
             await query.message.reply_text(
                 "🎉 እንኳን ደስ አለህ!\n\n"
-                "✅ የChannel አባልነትህ ተረጋግጧል።\n"
+                "✅ የቻናል አባልነትህ ተረጋግጧል።\n"
                 "📩 የመጀመሪያ መመሪያህን በPrivate Chat ልኬልሃለሁ፤ እዚያ ገብተህ ቀጥል!"
             )
         else:
@@ -1092,7 +1070,7 @@ async def verify_member(update, context):
             ])
             await query.message.reply_text(
                 "🎉 እንኳን ደስ አለህ!\n\n"
-                "✅ የChannel አባልነትህ ተረጋግጧል።\n"
+                "✅ የቻናል አባልነትህ ተረጋግጧል።\n"
                 "👇 የግል መመሪያህን እና ጥያቄዎችህን በPrivate Chat ለመጀመር ከታች ያለውን ቁልፍ ተጫን፦",
                 reply_markup=private_kb
             )
@@ -1108,7 +1086,7 @@ async def handle_voice(update, context):
     if not update.message or not update.message.voice:
         return
     if not GEMINI_CLIENT:
-        await update.message.reply_text("⚠️ Gemini AI አሁን አልተገናኘም።")
+        await update.message.reply_text("⚠️ የማኔጅመንቱ AI አሁን አልተገናኘም።")
         return
     try:
         try:
@@ -1139,9 +1117,9 @@ async def handle_voice(update, context):
         try:
             audio = await generate_voice_audio(answer)
             stream = io.BytesIO(audio)
-            stream.name = "huss_vibe_reply.ogg"
+            stream.name = "elon_management_reply.ogg"
             await update.message.reply_voice(
-                voice=stream, caption="🎙️ HUSS VIBE Assistant"
+                voice=stream, caption="🎙️ Elon Musk Management Assistant"
             )
         except Exception as exc:
             print("Reply TTS error:", exc)
@@ -1165,13 +1143,17 @@ async def start(update, context):
             if referrer_id.isdigit() and referrer_id != str(user.id) and referrer_id in data["users"]:
                 record["referred_by"] = referrer_id
                 data["users"][referrer_id]["referrals"] += 1
-                data["users"][referrer_id]["points"] += 10
+                ref_usd = calc_usd(
+                    data["users"][referrer_id]["referrals"],
+                    data["users"][referrer_id].get("points", 0),
+                )
                 try:
                     await context.bot.send_message(
                         chat_id=int(referrer_id),
                         text=(
                             f"🎉 እንኳን ደስ አለህ! {record['name']} በአንተ መጋበዣ ሊንክ ተቀላቅሏል!\n"
-                            f"⭐ +10 ነጥብ አግኝተሃል። ጠቅላላ ነጥብህ፦ {data['users'][referrer_id]['points']}"
+                            f"💵 +$0.17 USD አግኝተሃል (በየ {INVITES_PER_DOLLAR} ሰው $1.00 USD ይጨመራል)።\n"
+                            f"💰 ጠቅላላ ቀሪ ሂሳብህ፦ ${ref_usd:.2f} USD"
                         ),
                     )
                 except Exception as exc:
@@ -1190,8 +1172,8 @@ async def start(update, context):
                 return
 
     await update.message.reply_text(
-        "👑 እንኳን ወደ HUSS VIBE Assistant Bot በደህና መጣህ!\n\n"
-        "ስለ Tello፣ ምዝገባ፣ Tasks፣ ስራ መጀመር ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
+        "👑 እንኳን ወደ Elon Musk Rewards ማኔጅመንት ቦት በደህና መጣህ!\n\n"
+        "ስለ ሽልማቶች፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
         "🎙️ በድምፅ ስታናግረኝ በድምፅ እመልስልሃለሁ።\n"
         "📝 ለGroup ማስታወቂያ «መልእክት አስተላልፍ» ወይም «ለGroup መልዕክት አዘጋጅ» በለኝ።\n"
         "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
@@ -1244,7 +1226,7 @@ def main():
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, answer_work_questions))
     app.add_error_handler(error_handler)
 
-    print("HUSS VIBE Assistant Bot is running...")
+    print("Elon Musk Rewards Assistant Bot is running...")
     app.run_polling()
 
 if __name__ == "__main__":
