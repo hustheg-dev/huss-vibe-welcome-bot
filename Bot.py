@@ -571,6 +571,16 @@ def is_announcement_trigger(text):
         "prepare group", "group message", "create announcement", "announcement"
     ))
 
+async def post_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or update.effective_user.id != OWNER_ID:
+        return
+    context.user_data["draft_state"] = "waiting_idea"
+    await update.message.reply_text(
+        "✍️ ወደ ግሩፑ ምን ዓይነት መልዕክት ላስተላልፍልህ?\n\n"
+        "ሀሳብህን በጽሑፍ ወይም በድምፅ ላክልኝ፤ መጀመሪያ Preview አሳይህና "
+        "✅ Approve & Send ስትል ወደ ግሩፑ እልከዋለሁ።"
+    )
+
 async def show_text_draft(update, context, draft):
     context.user_data["draft_text"] = draft
     context.user_data["draft_type"] = "text"
@@ -816,7 +826,6 @@ async def welcome(update, context):
             )
         except Exception as exc:
             print("Member restriction error:", exc)
-            continue
         name = user.first_name or "Friend"
         gender = await detect_gender(user.first_name)
         text = build_welcome_text(name, gender)
@@ -1175,7 +1184,7 @@ async def start(update, context):
         "👑 እንኳን ወደ Elon Musk Rewards ማኔጅመንት ቦት በደህና መጣህ!\n\n"
         "ስለ ሽልማቶች፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
         "🎙️ በድምፅ ስታናግረኝ በድምፅ እመልስልሃለሁ።\n"
-        "📝 ለGroup ማስታወቂያ «መልእክት አስተላልፍ» ወይም «ለGroup መልዕክት አዘጋጅ» በለኝ።\n"
+        "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» ብለህ ጻፍልኝ።\n"
         "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
         reply_markup=work_keyboard()
     )
@@ -1209,6 +1218,7 @@ def main():
     app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CommandHandler("checkin", checkin_command))
     app.add_handler(CommandHandler("top", top_command))
+    app.add_handler(CommandHandler("post", post_command))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(CallbackQueryHandler(verify_member, pattern=r"^verify:\d+$"))
     app.add_handler(CallbackQueryHandler(psychology_callback, pattern=r"^psy:"))
