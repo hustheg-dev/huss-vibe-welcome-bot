@@ -359,10 +359,32 @@ def get_work_answer(user_text):
         )
     return None
 
+def looks_like_question(text, update, bot_username):
+    """ግሩፕ ውስጥ የተጻፈው መልዕክት ጥያቄ ወይም ለቦቱ የተላከ መሆኑን ይለያል።"""
+    lowered = text.lower().strip()
+    if update.message.reply_to_message and update.message.reply_to_message.from_user:
+        if update.message.reply_to_message.from_user.is_bot:
+            return True
+    if bot_username and f"@{bot_username.lower()}" in lowered:
+        return True
+    if "?" in lowered or "፧" in lowered:
+        return True
+    question_words = (
+        "እንዴት", "ምንድን", "ምን ", "ለምን", "መቼ", "የት", "ስንት", "ማን", "እንደት",
+        "እውነት", "ይከፍላል", "እንዴት ነው", "ንገረኝ", "አስረዳኝ", "እርዳኝ",
+        "how", "what", "why", "when", "where", "who", "can i", "is it", "does it",
+        "tello", "ቴሎ", "ዶላር", "ሽልማት", "ክፍያ", "withdraw", "ሊንክ", "invite", "ኤሎን", "elon"
+    )
+    return any(w in lowered for w in question_words)
+
 async def answer_work_questions(update, context):
     if not update.message or not update.message.text:
         return
     question = update.message.text.strip()
+    # ግሩፕ ውስጥ ከሆነ ጥያቄ የሚመስሉ መልዕክቶችን ብቻ በጽሑፍ ይመልሳል
+    if update.effective_chat and update.effective_chat.type in ("group", "supergroup"):
+        if not looks_like_question(question, update, context.bot.username):
+            return
     answer = get_work_answer(question)
     if answer is None:
         try:
@@ -816,6 +838,11 @@ def build_welcome_text(name, gender):
 async def welcome(update, context):
     if not update.message:
         return
+    bot_username = context.bot.username
+    if not bot_username:
+        bot_info = await context.bot.get_me()
+        bot_username = bot_info.username
+
     for user in update.message.new_chat_members:
         if user.is_bot:
             continue
@@ -832,7 +859,22 @@ async def welcome(update, context):
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("📢 JOIN REWARDS CHANNEL", url=CHANNEL_LINK)],
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
+            [InlineKeyboardButton("💬 በPrivate ቻት አውራኝ", url=f"https://t.me/{bot_username}?start=psy_start")],
         ])
+        # አዲሱ አባል ቀድሞ ቦቱን Start ብሎት ከሆነ በPrivate ቻት ይልክለታል
+        try:
+            await context.bot.send_message(
+                chat_id=user.id,
+                text=(
+                    f"👋 ሰላም {name}! እንኳን ወደ Elon Musk Management በደህና መጣህ!\n\n"
+                    "ማንኛውንም ጥያቄ እዚህ በPrivate መጠየቅ ትችላለህ።"
+                ),
+                reply_markup=work_keyboard(),
+            )
+        except Exception:
+            pass
+
+        # Welcome ድምፅ
         try:
             audio = await get_welcome_voice(name, gender)
             if audio:
@@ -841,6 +883,8 @@ async def welcome(update, context):
                 await update.message.reply_voice(voice=stream, caption="🎙️ ELON MUSK REWARDS")
         except Exception as exc:
             print("Welcome voice send error:", exc)
+
+        # Welcome ፎቶ እና ቁልፎች
         try:
             if IMAGE.exists():
                 with IMAGE.open("rb") as photo:
@@ -1090,7 +1134,7 @@ async def verify_member(update, context):
         except Exception:
             pass
 
-# ========================= VOICE HANDLER =========================
+# ========================= VOICE HANDLER (PRIVATE ONLY) =========================
 async def handle_voice(update, context):
     if not update.message or not update.message.voice:
         return
@@ -1099,7 +1143,7 @@ async def handle_voice(update, context):
         return
     try:
         try:
-            await context.bot.send_chat_action(update.effective_chat.id, "record_voice")
+            await context.bot.send_chat_action(update.effective_chat.id, "typing")
         except Exception:
             pass
         tg_file = await update.message.voice.get_file()
@@ -1123,19 +1167,8 @@ async def handle_voice(update, context):
         answer = get_work_answer(transcript)
         if answer is None:
             answer = await ask_gemini(transcript)
-        try:
-            audio = await generate_voice_audio(answer)
-            stream = io.BytesIO(audio)
-            stream.name = "elon_management_reply.ogg"
-            await update.message.reply_voice(
-                voice=stream, caption="🎙️ Elon Musk Management Assistant"
-            )
-        except Exception as exc:
-            print("Reply TTS error:", exc)
-            await update.message.reply_text(
-                "📝 የድምፅ አገልግሎቱ አሁን ችግር ስላለ በጽሑፍ እመልስልሃለሁ።\n\n" + answer,
-                reply_markup=work_keyboard()
-            )
+        # መልሱ በጽሑፍ ብቻ ይላካል
+        await update.message.reply_text(answer, reply_markup=work_keyboard())
     except Exception as exc:
         print("Voice processing error:", exc)
         await update.message.reply_text("⚠️ የድምፅ መልዕክቱን ማስተናገድ አልተቻለም። እንደገና ሞክር።")
@@ -1183,7 +1216,6 @@ async def start(update, context):
     await update.message.reply_text(
         "👑 እንኳን ወደ Elon Musk Rewards ማኔጅመንት ቦት በደህና መጣህ!\n\n"
         "ስለ ሽልማቶች፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
-        "🎙️ በድምፅ ስታናግረኝ በድምፅ እመልስልሃለሁ።\n"
         "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» ብለህ ጻፍልኝ።\n"
         "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
         reply_markup=work_keyboard()
@@ -1231,9 +1263,13 @@ def main():
         & filters.TEXT & ~filters.COMMAND,
         owner_text_message
     ))
-    # Voice and Q&A work ONLY in Private Chat so the group stays clean.
+    # Voice works in Private Chat (for owner announcements or voice questions -> text reply)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.VOICE, handle_voice))
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, answer_work_questions))
+    # Text Q&A works in both Private Chat and Groups (group replies only to questions, text-only)
+    app.add_handler(MessageHandler(
+        (filters.ChatType.PRIVATE | filters.ChatType.GROUPS) & filters.TEXT & ~filters.COMMAND,
+        answer_work_questions
+    ))
     app.add_error_handler(error_handler)
 
     print("Elon Musk Rewards Assistant Bot is running...")
