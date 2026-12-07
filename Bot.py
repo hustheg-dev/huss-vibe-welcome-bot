@@ -490,8 +490,6 @@ def detect_edge_voice(text, selected_voice):
 
 async def generate_voice_audio(text, voice_name=None, style_instruction=None, with_bg_music=True):
     selected_voice = voice_name or VOICE_NAME
-    style = style_instruction or DEFAULT_TTS_STYLE
-    styled_prompt = f'{style}"{text}"'
 
     raw = None
     mime_type = ""
@@ -502,7 +500,7 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None, wi
         try:
             response = await gemini_request(lambda c=client: c.aio.models.generate_content(
                 model=AUDIO_MODEL,
-                contents=styled_prompt,
+                contents=text,
                 config=types.GenerateContentConfig(
                     temperature=0.1,
                     response_modalities=["AUDIO"],
