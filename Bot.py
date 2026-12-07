@@ -43,6 +43,15 @@ IMAGE = BASE_DIR / "1796563901556.png"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
+SUPPORTED_LANGUAGES = {
+    "am": ("🇪🇹 አማርኛ", "Amharic", "✅ ቋንቋህ ወደ አማርኛ ተቀይሯል! ከአሁን በኋላ ማንኛውንም ጥያቄ በአማርኛ መጠየቅ ትችላለህ።"),
+    "en": ("🇬🇧 English", "English", "✅ Language set to English! You can ask any questions in English."),
+    "om": ("🇪🇹 Afaan Oromoo", "Afaan Oromo", "✅ Afaan kee gara Afaan Oromootti jijjiirameera! Gaaffii kamiyyuu Afaan Oromootiin gaafachuu dandeessa."),
+    "ar": ("🇸🇦 العربية", "Arabic", "✅ تم تعيين اللغة إلى العربية! يمكنك طرح أي سؤال باللغة العربية."),
+    "fr": ("🇫🇷 Français", "French", "✅ Langue définie sur le français ! Vous pouvez poser toutes vos questions en français."),
+    "es": ("🇪🇸 Español", "Spanish", "✅ ¡Idioma configurado en español! Puedes hacer cualquier pregunta en español."),
+}
+
 WELCOME_VOICE_NAMES = {
     "male": "Kore",     # ወንድ ሲገባ — የተረጋጋ እና ኮንፊደንስ ያለው የሴት ድምፅ
     "female": "Charon", # ሴት ስትገባ — የተረጋጋ እና ኮንፊደንስ ያለው የወንድ ድምፅ
@@ -50,13 +59,13 @@ WELCOME_VOICE_NAMES = {
 }
 
 DEFAULT_TTS_STYLE = (
-    "Speak in clear, natural Amharic with a calm, polite, warm, and confident tone. "
-    "Read the text below once from start to finish and stop immediately:\n\n"
+    "Speak clearly and naturally in the exact language of the text below with a calm, polite, warm, and confident tone. "
+    "Read ONLY the text below once from start to finish and stop immediately:\n\n"
 )
 
 MOTIVATIONAL_TTS_STYLE = (
-    "Speak in clear, natural Amharic using a deep, resonant, powerful, and inspiring "
-    "executive officer voice. Read the announcement below once with strong confidence and stop immediately:\n\n"
+    "Speak clearly and naturally in the exact language of the text below using a deep, resonant, powerful, and inspiring "
+    "executive officer voice. Read ONLY the announcement below once with strong confidence and stop immediately:\n\n"
 )
 
 GENDER_CACHE = {}
@@ -111,6 +120,20 @@ def permissions(allowed):
         can_add_web_page_previews=allowed,
     )
 
+def language_buttons(user_id):
+    return [
+        [
+            InlineKeyboardButton("🇪🇹 አማርኛ", callback_data=f"lang:{user_id}:am"),
+            InlineKeyboardButton("🇬🇧 English", callback_data=f"lang:{user_id}:en"),
+            InlineKeyboardButton("🇪🇹 Oromoo", callback_data=f"lang:{user_id}:om"),
+        ],
+        [
+            InlineKeyboardButton("🇸🇦 العربية", callback_data=f"lang:{user_id}:ar"),
+            InlineKeyboardButton("🇫🇷 Français", callback_data=f"lang:{user_id}:fr"),
+            InlineKeyboardButton("🇪🇸 Español", callback_data=f"lang:{user_id}:es"),
+        ],
+    ]
+
 def work_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📲 Tello አፕን ክፈት / ተመዝገብ", url=TELLO_LINK)],
@@ -138,7 +161,7 @@ async def get_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Chat ID: {update.effective_chat.id}"
         )
 
-# ========================= REFERRAL, CHECK-IN & LEADERBOARD (USD) =========================
+# ========================= REFERRAL, CHECK-IN, LANGUAGE & LEADERBOARD =========================
 def load_community_data():
     if COMMUNITY_DATA_FILE.exists():
         try:
@@ -165,10 +188,58 @@ def ensure_user_record(data, user):
             "referrals": 0,
             "referred_by": None,
             "last_checkin": None,
+            "lang": None,
         }
     else:
         data["users"][uid]["name"] = name
+        data["users"][uid].setdefault("lang", None)
     return data["users"][uid]
+
+def get_user_language_name(user_id):
+    data = load_community_data()
+    code = data.get("users", {}).get(str(user_id), {}).get("lang")
+    if code in SUPPORTED_LANGUAGES:
+        return SUPPORTED_LANGUAGES[code][1]
+    return None
+
+async def lang_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or not update.message:
+        return
+    await update.message.reply_text(
+        "🌍 Choose your preferred language / ቋንቋዎን ይምረጡ፦",
+        reply_markup=InlineKeyboardMarkup(language_buttons(update.effective_user.id)),
+    )
+
+async def language_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.message:
+        return
+    try:
+        _, target_str, lang_code = query.data.split(":", 2)
+        target_id = int(target_str)
+    except (ValueError, IndexError):
+        await query.answer("Invalid selection.", show_alert=True)
+        return
+
+    if query.from_user.id != target_id:
+        await query.answer("This button is for another member. Use /lang to choose yours.", show_alert=True)
+        return
+
+    if lang_code not in SUPPORTED_LANGUAGES:
+        await query.answer("Unsupported language.", show_alert=True)
+        return
+
+    data = load_community_data()
+    record = ensure_user_record(data, query.from_user)
+    record["lang"] = lang_code
+    save_community_data(data)
+
+    _, _, confirm_text = SUPPORTED_LANGUAGES[lang_code]
+    await query.answer("✅ Saved!")
+    try:
+        await query.message.reply_text(confirm_text)
+    except Exception as exc:
+        print("Language confirm error:", exc)
 
 async def build_invite_text(user, context):
     data = load_community_data()
@@ -282,15 +353,21 @@ async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             pass
 
 # ========================= GEMINI TEXT =========================
-async def ask_gemini(question):
+async def ask_gemini(question, preferred_lang=None):
     if not GEMINI_CLIENT:
         return f"⚠️ የማኔጅመንቱ AI አሁን አልተገናኘም። {CONTACT_USERNAME} ያግኙ።"
+    lang_rule = (
+        f"- Reply strictly in {preferred_lang}."
+        if preferred_lang
+        else "- Reply in the exact language the user wrote in (e.g., Amharic, English, Afaan Oromo, Arabic, French, Spanish)."
+    )
     instruction = f"""
 You are an official AI Manager created and developed by Elon Musk and his engineering team to run the Elon Musk Rewards & Community Growth Program.
 - If anyone asks who created you or who you are, confidently state that you are an AI management system built by Elon Musk's team to assist and reward community members.
 - If anyone asks WHY Elon Musk is doing this or what he wants from people, explain clearly: Elon Musk is building a massive, active global digital community for future tech, AI, and online-work ecosystems. Instead of paying billions to traditional advertising companies, he chooses to reward active community members directly in USD ($1.00 for every 6 invites, plus daily bonuses) for helping grow the network and participating in tasks.
 - Help users with Tello guidance, registration, tasks, inviting friends, USD rewards, and general motivation.
-- Reply in the user's language (mostly Amharic) with a confident, professional, executive, and inspiring tone.
+{lang_rule}
+- Use a confident, professional, executive, and inspiring tone.
 - Keep answers clear and reasonably concise. Never ask for passwords, verification codes, or private account details. For further support, direct them to {CONTACT_USERNAME}.
 """
     try:
@@ -308,7 +385,10 @@ You are an official AI Manager created and developed by Elon Musk and his engine
         print("Gemini text error:", exc)
         return "⚠️ አሁን መልስ ማግኘት ላይ ችግር ተፈጥሯል። ቆይተው እንደገና ይሞክሩ።"
 
-def get_work_answer(user_text):
+def get_work_answer(user_text, preferred_lang=None):
+    # ተጠቃሚው ከአማርኛ ውጭ ሌላ ቋንቋ ከመረጠ Gemini በቋንቋው እንዲመልስለት None ይመልሳል
+    if preferred_lang and preferred_lang != "Amharic":
+        return None
     text = user_text.lower().strip()
     if any(w in text for w in ("task", "tasks", "ታስክ", "ታስኮች", "አትቁረጥ", "ማበረታቻ", "እንዳያመልጠኝ")):
         return (
@@ -367,7 +447,7 @@ def looks_like_question(text, update, bot_username):
             return True
     if bot_username and f"@{bot_username.lower()}" in lowered:
         return True
-    if "?" in lowered or "፧" in lowered:
+    if "?" in lowered or "፧" in lowered or "؟" in lowered:
         return True
     question_words = (
         "እንዴት", "ምንድን", "ምን ", "ለምን", "መቼ", "የት", "ስንት", "ማን", "እንደት",
@@ -381,20 +461,33 @@ async def answer_work_questions(update, context):
     if not update.message or not update.message.text:
         return
     question = update.message.text.strip()
-    # ግሩፕ ውስጥ ከሆነ ጥያቄ የሚመስሉ መልዕክቶችን ብቻ በጽሑፍ ይመልሳል
     if update.effective_chat and update.effective_chat.type in ("group", "supergroup"):
         if not looks_like_question(question, update, context.bot.username):
             return
-    answer = get_work_answer(question)
+    preferred_lang = get_user_language_name(update.effective_user.id) if update.effective_user else None
+    answer = get_work_answer(question, preferred_lang=preferred_lang)
     if answer is None:
         try:
             await context.bot.send_chat_action(update.effective_chat.id, "typing")
         except Exception:
             pass
-        answer = await ask_gemini(question)
+        answer = await ask_gemini(question, preferred_lang=preferred_lang)
     await update.message.reply_text(answer, reply_markup=work_keyboard())
 
 # ========================= TTS / VOICE INPUT =========================
+def detect_edge_voice(text, selected_voice):
+    """ለedge-tts Fallback የጽሑፉን ቋንቋ ለይቶ ተገቢውን ድምፅ ይመርጣል።"""
+    if any("\u1200" <= ch <= "\u137f" for ch in text):
+        return "am-ET-AmehaNeural" if selected_voice in ("Charon", "Fenrir") else "am-ET-MekdesNeural"
+    if any("\u0600" <= ch <= "\u06ff" for ch in text):
+        return "ar-SA-HamedNeural"
+    lowered = text.lower()
+    if any(w in lowered for w in ("bonjour", "merci", "bienvenue", "vous", "avec")):
+        return "fr-FR-HenriNeural"
+    if any(w in lowered for w in ("hola", "gracias", "bienvenido", "preguntas", "grupo")):
+        return "es-ES-AlvaroNeural"
+    return "en-US-ChristopherNeural"
+
 async def generate_voice_audio(text, voice_name=None, style_instruction=None, with_bg_music=True):
     selected_voice = voice_name or VOICE_NAME
     style = style_instruction or DEFAULT_TTS_STYLE
@@ -439,12 +532,8 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None, wi
 
         # 2ኛ ሙከራ: Gemini ካልሰራ ወደ ነጻው edge-tts ይቀይራል
         if not raw:
-            print("🔄 ወደ edge-tts (ነጻ የአማርኛ ድምፅ) እየቀየረ ነው...")
-            edge_voice = (
-                "am-ET-AmehaNeural"
-                if selected_voice in ("Charon", "Fenrir")
-                else "am-ET-MekdesNeural"
-            )
+            print("🔄 ወደ edge-tts እየቀየረ ነው...")
+            edge_voice = detect_edge_voice(text, selected_voice)
             src = os.path.join(tmp, "input_audio.mp3")
             communicate = edge_tts.Communicate(text, voice=edge_voice)
             await communicate.save(src)
@@ -503,15 +592,15 @@ async def transcribe_voice(input_path):
 
 # ========================= GROUP ANNOUNCEMENTS =========================
 async def create_group_draft(idea, previous=None):
+    """የባለቤቱን መመሪያ ተረድቶ በተጠየቀው ቋንቋ ንጹሕ ማስታወቂያ ብቻ ያዘጋጃል (ያለ ምንም ትርፍ ንግግር)።"""
     if not GEMINI_CLIENT:
-        return None
+        return idea
     instruction = """
-You write official Elon Musk Management Telegram community announcements.
-Follow the requested output language exactly (Amharic, English, Afaan Oromo,
-or another requested language). If no language is specified, use the language
-of the main idea. Be natural, engaging, professional and motivating.
-Preserve the owner's meaning. Promote inviting friends for USD rewards ($1.00 per 6 invites).
-Return only the finished message.
+You are a silent, professional announcement writer for Elon Musk Management.
+STRICT RULES:
+1. Follow the requested output language 100% strictly (e.g., if the owner asks for English, output ONLY English; if Arabic, ONLY Arabic; if Afaan Oromo, ONLY Afaan Oromo; if French/Spanish/Amharic, ONLY that language). Do NOT mix languages.
+2. NEVER include any conversational intro, acknowledgment, or outro (NO "Sure!", "Here is the message:", "I will speak with confidence", "እሺ እንዳልከኝ አዘጋጃለሁ").
+3. Output ONLY the final, ready-to-send announcement text itself and NOTHING else.
 """
     prompt = idea if not previous else (
         "Previous announcement:\n" + previous + "\n\nOwner's requested changes:\n" + idea
@@ -520,13 +609,13 @@ Return only the finished message.
         result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
             model=GEMINI_MODEL, contents=prompt,
             config=types.GenerateContentConfig(
-                system_instruction=instruction, temperature=0.7, max_output_tokens=1000
+                system_instruction=instruction, temperature=0.5, max_output_tokens=800
             )
         ))
-        return result.text.strip() if result.text else None
+        return result.text.strip() if result.text else idea
     except Exception as exc:
         print("Draft generation error:", exc)
-        return None
+        return idea
 
 async def create_daily_ad():
     if not GEMINI_CLIENT:
@@ -598,9 +687,22 @@ async def post_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     context.user_data["draft_state"] = "waiting_idea"
     await update.message.reply_text(
-        "✍️ ወደ ግሩፑ ምን ዓይነት መልዕክት ላስተላልፍልህ?\n\n"
-        "ሀሳብህን በጽሑፍ ወይም በድምፅ ላክልኝ፤ መጀመሪያ Preview አሳይህና "
-        "✅ Approve & Send ስትል ወደ ግሩፑ እልከዋለሁ።"
+        "እሺ፣ ምንድን ነው መልዕክቱ?\n"
+        "በጽሑፍ ወይም በድምፅ ላክልኝ (የፈለግከውን ቋንቋ ጠቅሰህ)፤ Preview አሳይህና ✅ Approve & Send ስትል ወደ ግሩፑ እልከዋለሁ።"
+    )
+
+async def voice_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or update.effective_user.id != OWNER_ID:
+        return
+    text = " ".join(context.args).strip()
+    if text:
+        await update.message.reply_text("🎙️ ድምፁን እያዘጋጀሁ ነው...")
+        draft = await create_group_draft(text)
+        await show_voice_draft(update, context, draft)
+        return
+    context.user_data["draft_state"] = "waiting_voice_text"
+    await update.message.reply_text(
+        "🎙️ በድምፅ እንዲነበብ የምትፈልገውን መልዕክት ወይም መመሪያ (በፈለግከው ቋንቋ) ላክልኝ።"
     )
 
 async def show_text_draft(update, context, draft):
@@ -609,7 +711,7 @@ async def show_text_draft(update, context, draft):
     context.user_data["draft_state"] = "preview"
     context.user_data.pop("draft_voice", None)
     await update.message.reply_text(
-        "📝 Elon Musk Management GROUP MESSAGE PREVIEW\n\n" + draft + "\n\n👇 መልዕክቱን አረጋግጥ፦",
+        "📝 GROUP MESSAGE PREVIEW\n\n" + draft + "\n\n👇 መልዕክቱን አረጋግጥ፦",
         reply_markup=draft_keyboard()
     )
 
@@ -641,13 +743,16 @@ async def owner_text_message(update, context):
         return
     text = update.message.text.strip()
     state = context.user_data.get("draft_state")
+    if state == "waiting_voice_text":
+        await update.message.reply_text("🎙️ ድምፁን እያዘጋጀሁ ነው...")
+        draft = await create_group_draft(text)
+        await show_voice_draft(update, context, draft)
+        return
     if state in ("waiting_idea", "waiting_edit"):
         previous = context.user_data.get("draft_text") if state == "waiting_edit" else None
         previous_type = context.user_data.get("draft_type")
         await update.message.reply_text("🤖 መልዕክቱን እያዘጋጀሁ ነው...")
         draft = await create_group_draft(text, previous)
-        if not draft:
-            draft = text
         if state == "waiting_edit" and previous_type == "voice":
             await show_voice_draft(update, context, draft)
         else:
@@ -656,9 +761,8 @@ async def owner_text_message(update, context):
     if is_announcement_trigger(text):
         context.user_data["draft_state"] = "waiting_idea"
         await update.message.reply_text(
-            "✍️ ወደ ግሩፑ ምን ዓይነት መልዕክት ላስተላልፍልህ?\n\n"
-            "መልዕክቱን ወይም ሀሳብህን ላክልኝ፤ መጀመሪያ አሳይህና ስታረጋግጥልኝ ወደ ግሩፑ እልከዋለሁ።\n"
-            "🎙️ ወይም የድምፅ መመሪያ ላክ።"
+            "እሺ፣ ምንድን ነው መልዕክቱ?\n"
+            "በጽሑፍ ወይም በድምፅ ላክልኝ (የፈለግከውን ቋንቋ ጠቅሰህ)፤ Preview አሳይህና ✅ Approve & Send ስትል ወደ ግሩፑ እልከዋለሁ።"
         )
         return
     await answer_work_questions(update, context)
@@ -666,12 +770,9 @@ async def owner_text_message(update, context):
 async def owner_voice_announcement(update, context, transcript):
     state = context.user_data.get("draft_state")
     previous = context.user_data.get("draft_text") if state == "waiting_edit" else None
-    await update.message.reply_text("🎙️ መመሪያህን ተረድቻለሁ። ማስታወቂያውን እያዘጋጀሁ ነው...")
+    await update.message.reply_text("🎙️ ድምፁን እያዘጋጀሁ ነው...")
     draft = await create_group_draft(transcript, previous)
-    if draft:
-        await show_voice_draft(update, context, draft)
-    else:
-        await show_voice_draft(update, context, transcript)
+    await show_voice_draft(update, context, draft)
 
 async def draft_callback(update, context):
     query = update.callback_query
@@ -805,11 +906,10 @@ def build_welcome_text(name, gender):
             "👑 WELCOME TO ELON MUSK MANAGEMENT\n\n"
             "🌟 ትልቅ የፋይናንስ ለውጥ የሚጀምረው ዛሬ ባገኘኸው ዕድል ላይ እርምጃ ስትወስድ ነው። "
             "ትክክለኛው ቦታ ላይ ነህ — ጓደኞችህን በመጋበዝ ዶላር ለመሰብሰብ ዛሬውኑ ጀምር! 💪\n\n"
-            "በGroup ውስጥ መጻፍና ሽልማት መውሰድ ከመጀመርህ በፊት የElon Musk ማኔጅመንት ቻናል መቀላቀል ያስፈልጋል።\n\n"
             "1️⃣ JOIN CHANNEL ተጫን።\n"
             "2️⃣ Channel ተቀላቀል።\n"
             "3️⃣ I've Joined ተጫን።\n\n"
-            "🔐 Bot አባልነትህን በራሱ ያረጋግጣል።"
+            "🌍 Choose your language below / ቋንቋህን ከታች ምረጥ፦"
         )
     if gender == "female":
         return (
@@ -817,22 +917,20 @@ def build_welcome_text(name, gender):
             "👑 WELCOME TO ELON MUSK MANAGEMENT\n\n"
             "🌟 ትልቅ የፋይናንስ ለውጥ የሚጀምረው ዛሬ ባገኘሽው ዕድል ላይ እርምጃ ስትወስጂ ነው። "
             "ትክክለኛው ቦታ ላይ ነሽ — ጓደኞችሽን በመጋበዝ ዶላር ለመሰብሰብ ዛሬውኑ ጀምሪ! 💪\n\n"
-            "በGroup ውስጥ መጻፍና ሽልማት መውሰድ ከመጀመርሽ በፊት የElon Musk ማኔጅመንት ቻናል መቀላቀል ያስፈልጋል።\n\n"
             "1️⃣ JOIN CHANNEL ተጫኚ።\n"
             "2️⃣ Channel ተቀላቀዪ።\n"
             "3️⃣ I've Joined ተጫኚ።\n\n"
-            "🔐 Bot አባልነትሽን በራሱ ያረጋግጣል።"
+            "🌍 Choose your language below / ቋንቋሽን ከታች ምረጪ፦"
         )
     return (
         f"👋 ሰላም {name}! እንኳን ወደ Elon Musk Rewards ማኔጅመንት በደህና መጡ!\n"
         "👑 WELCOME TO ELON MUSK MANAGEMENT\n\n"
         "🌟 ትልቅ የፋይናንስ ለውጥ የሚጀምረው ዛሬ ባገኙት ዕድል ላይ እርምጃ ሲወስዱ ነው። "
         "ትክክለኛው ቦታ ላይ ነዎት — ጓደኞችዎን በመጋበዝ ዶላር ለመሰብሰብ ዛሬውኑ ይጀምሩ! 💪\n\n"
-        "በGroup ውስጥ መጻፍና ሽልማት መውሰድ ከመጀመር በፊት የElon Musk ማኔጅመንት ቻናል መቀላቀል ያስፈልጋል።\n\n"
         "1️⃣ JOIN CHANNEL ይጫኑ።\n"
         "2️⃣ Channel ይቀላቀሉ።\n"
         "3️⃣ I've Joined ይጫኑ።\n\n"
-        "🔐 Bot አባልነትዎን በራሱ ያረጋግጣል።"
+        "🌍 Choose your language below / ቋንቋዎን ከታች ይምረጡ፦"
     )
 
 async def welcome(update, context):
@@ -859,17 +957,18 @@ async def welcome(update, context):
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("📢 JOIN REWARDS CHANNEL", url=CHANNEL_LINK)],
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
-            [InlineKeyboardButton("💬 በPrivate ቻት አውራኝ", url=f"https://t.me/{bot_username}?start=psy_start")],
+            [InlineKeyboardButton("💬 በPrivate ቻት አውራኝ / Private Chat", url=f"https://t.me/{bot_username}?start=psy_start")],
+            *language_buttons(user.id),
         ])
         # አዲሱ አባል ቀድሞ ቦቱን Start ብሎት ከሆነ በPrivate ቻት ይልክለታል
         try:
             await context.bot.send_message(
                 chat_id=user.id,
                 text=(
-                    f"👋 ሰላም {name}! እንኳን ወደ Elon Musk Management በደህና መጣህ!\n\n"
-                    "ማንኛውንም ጥያቄ እዚህ በPrivate መጠየቅ ትችላለህ።"
+                    f"👋 Welcome {name}! / እንኳን በደህና መጣህ!\n\n"
+                    "🌍 Choose your preferred language below, then ask me anything:"
                 ),
-                reply_markup=work_keyboard(),
+                reply_markup=InlineKeyboardMarkup(language_buttons(user.id)),
             )
         except Exception:
             pass
@@ -1161,12 +1260,20 @@ async def handle_voice(update, context):
         )
         if owner_private:
             state = context.user_data.get("draft_state")
-            if state in ("waiting_idea", "waiting_edit") or is_announcement_trigger(transcript):
+            if state in ("waiting_idea", "waiting_edit", "waiting_voice_text"):
                 await owner_voice_announcement(update, context, transcript)
                 return
-        answer = get_work_answer(transcript)
+            if is_announcement_trigger(transcript):
+                context.user_data["draft_state"] = "waiting_idea"
+                await update.message.reply_text(
+                    "እሺ፣ ምንድን ነው መልዕክቱ?\n"
+                    "በጽሑፍ ወይም በድምፅ ላክልኝ (የፈለግከውን ቋንቋ ጠቅሰህ)፤ Preview አሳይህና ✅ Approve & Send ስትል ወደ ግሩፑ እልከዋለሁ።"
+                )
+                return
+        preferred_lang = get_user_language_name(update.effective_user.id) if update.effective_user else None
+        answer = get_work_answer(transcript, preferred_lang=preferred_lang)
         if answer is None:
-            answer = await ask_gemini(transcript)
+            answer = await ask_gemini(transcript, preferred_lang=preferred_lang)
         # መልሱ በጽሑፍ ብቻ ይላካል
         await update.message.reply_text(answer, reply_markup=work_keyboard())
     except Exception as exc:
@@ -1215,9 +1322,10 @@ async def start(update, context):
 
     await update.message.reply_text(
         "👑 እንኳን ወደ Elon Musk Rewards ማኔጅመንት ቦት በደህና መጣህ!\n\n"
-        "ስለ ሽልማቶች፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n\n"
-        "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» ብለህ ጻፍልኝ።\n"
-        "🎙️ የድምፅ ማስታወቂያ ለመፍጠር በድምፅ መመሪያ ላክ።",
+        "ስለ ሽልማቶች፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n"
+        "🌍 ቋንቋ ለመቀየር /lang በለኝ።\n\n"
+        "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» ብለህ ጻፍ/ተናገር።\n"
+        "🎙️ ጽሑፍን በድምፅ ወደ Group ለመላክ /voice በለኝ።",
         reply_markup=work_keyboard()
     )
 
@@ -1247,12 +1355,15 @@ def main():
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("id", get_ids))
+    app.add_handler(CommandHandler("lang", lang_command))
     app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CommandHandler("checkin", checkin_command))
     app.add_handler(CommandHandler("top", top_command))
     app.add_handler(CommandHandler("post", post_command))
+    app.add_handler(CommandHandler("voice", voice_command))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(CallbackQueryHandler(verify_member, pattern=r"^verify:\d+$"))
+    app.add_handler(CallbackQueryHandler(language_callback, pattern=r"^lang:"))
     app.add_handler(CallbackQueryHandler(psychology_callback, pattern=r"^psy:"))
     app.add_handler(CallbackQueryHandler(draft_callback, pattern=r"^draft_(approve|edit|cancel)$"))
     app.add_handler(CallbackQueryHandler(community_callback, pattern=r"^comm_(invite|checkin|top)$"))
