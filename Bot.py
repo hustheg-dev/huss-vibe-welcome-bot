@@ -4,7 +4,7 @@ import json
 import asyncio
 import tempfile
 import subprocess
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -77,8 +77,7 @@ INVITES_PER_DOLLAR = 6  # በ6 ሰው = $1.00 (አንድ ሰው = ~$0.17)
 
 # ከ1 በላይ Gemini API Key በኮማ (,) ለይቶ መቀበል ይችላል
 GEMINI_API_KEYS = [k.strip() for k in (GEMINI_API_KEY or "").split(",") if k.strip()]
-GEMINI_CLIENTS = [genai.Client(api_key=k) for k in GEMINI_API_KEYS]
-GEMINI_CLIENT = GEMINI_CLIENTS[0] if GEMINI_CLIENTS else None
+GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEYS[0]) if GEMINI_API_KEYS else None
 TTS_CLIENTS = [
     genai.Client(api_key=k, http_options={"api_version": "v1beta"})
     for k in GEMINI_API_KEYS
@@ -109,24 +108,6 @@ async def gemini_request(func, attempts=3):
             if quota or not temporary or attempt == attempts - 1:
                 raise
             await asyncio.sleep(2 ** (attempt + 1))
-
-async def gemini_generate_with_clients(model, contents, config=None):
-    """ሁሉንም የተመዘገቡ Gemini API Keyዎች በተራ ይሞክራል።"""
-    if not GEMINI_CLIENTS:
-        raise RuntimeError("No Gemini API keys configured.")
-    last_exc = None
-    for idx, client in enumerate(GEMINI_CLIENTS):
-        try:
-            return await gemini_request(lambda c=client: c.aio.models.generate_content(
-                model=model,
-                contents=contents,
-                config=config,
-            ))
-        except Exception as exc:
-            last_exc = exc
-            if len(GEMINI_CLIENTS) > 1:
-                print(f"⚠️ Gemini Key #{idx + 1} አልሰራም ({exc})")
-    raise last_exc
 
 def permissions(allowed):
     return ChatPermissions(
@@ -232,21 +213,16 @@ async def get_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def load_community_data():
     if COMMUNITY_DATA_FILE.exists():
         try:
-            data = json.loads(COMMUNITY_DATA_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                data.setdefault("users", {})
-                return data
+            return json.loads(COMMUNITY_DATA_FILE.read_text(encoding="utf-8"))
         except Exception as exc:
             print("Community data load error:", exc)
     return {"users": {}}
 
 def save_community_data(data):
     try:
-        tmp_file = COMMUNITY_DATA_FILE.with_suffix(".tmp")
-        tmp_file.write_text(
+        COMMUNITY_DATA_FILE.write_text(
             json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        os.replace(tmp_file, COMMUNITY_DATA_FILE)
     except Exception as exc:
         print("Community data save error:", exc)
 
@@ -265,10 +241,6 @@ def ensure_user_record(data, user):
         }
     else:
         data["users"][uid]["name"] = name
-        data["users"][uid].setdefault("points", 0)
-        data["users"][uid].setdefault("referrals", 0)
-        data["users"][uid].setdefault("referred_by", None)
-        data["users"][uid].setdefault("last_checkin", None)
         data["users"][uid].setdefault("lang", None)
         data["users"][uid].setdefault("lang_source", None)
     return data["users"][uid]
@@ -629,7 +601,7 @@ async def community_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 # ========================= GEMINI TEXT =========================
 async def ask_gemini(question, saved_lang_name=None, lang_source="auto"):
-    if not GEMINI_CLIENTS:
+    if not GEMINI_CLIENT:
         return f"⚠️ AI Management is temporarily offline. Please contact {CONTACT_USERNAME}."
 
     if lang_source == "explicit" and saved_lang_name:
@@ -656,7 +628,7 @@ You are an official AI Manager created and developed by Elon Musk and his engine
 - Keep answers clear and reasonably concise. Never ask for passwords, verification codes, or private account details. For further support, direct them to {CONTACT_USERNAME}.
 """
     try:
-        result = await gemini_generate_with_clients(
+        result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
             model=GEMINI_MODEL,
             contents=question,
             config=types.GenerateContentConfig(
@@ -664,7 +636,7 @@ You are an official AI Manager created and developed by Elon Musk and his engine
                 temperature=0.6,
                 max_output_tokens=600,
             ),
-        )
+        ))
         return result.text.strip() if result.text else "Sorry, I couldn't generate a response right now."
     except Exception as exc:
         print("Gemini text error:", exc)
@@ -799,7 +771,6 @@ def detect_edge_voice(text, selected_voice):
 
 async def generate_voice_audio(text, voice_name=None, style_instruction=None, with_bg_music=True):
     selected_voice = voice_name or VOICE_NAME
-    tts_prompt = f"{style_instruction}{text}" if style_instruction else text
 
     raw = None
     mime_type = ""
@@ -810,7 +781,7 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None, wi
         try:
             response = await gemini_request(lambda c=client: c.aio.models.generate_content(
                 model=AUDIO_MODEL,
-                contents=tts_prompt,
+                contents=text,
                 config=types.GenerateContentConfig(
                     temperature=0.1,
                     response_modalities=["AUDIO"],
@@ -851,7 +822,7 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None, wi
 
         # 3ኛ ደረጃ: ባክግራውንድ ሙዚክ መደባለቅ እና ወደ Telegram Voice (.ogg) መቀየር
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-        if source_is_edge or (raw and raw.startswith(b"RIFF")):
+        if source_is_edge or raw[:4] == b"RIFF":
             input_args = ["-i", src]
         else:
             rate = 24000
@@ -880,12 +851,8 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None, wi
                 "-ac", "1", "-ar", "48000", "-application", "voip", "-f", "ogg", dst
             ]
 
-        proc = await asyncio.to_thread(
-            subprocess.run,
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+        proc = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
         if proc.returncode or not os.path.exists(dst):
             raise RuntimeError("FFmpeg audio conversion failed: " + proc.stderr[-1000:])
@@ -893,19 +860,19 @@ async def generate_voice_audio(text, voice_name=None, style_instruction=None, wi
 
 async def transcribe_voice(input_path):
     audio = Path(input_path).read_bytes()
-    result = await gemini_generate_with_clients(
+    result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
         model=GEMINI_MODEL,
         contents=[
             "Transcribe the audio accurately. Preserve the spoken language. Return only the transcription; do not translate.",
             types.Part.from_bytes(data=audio, mime_type="audio/ogg"),
         ],
-    )
+    ))
     return result.text.strip() if result.text else None
 
 # ========================= GROUP ANNOUNCEMENTS =========================
 async def create_group_draft(idea, previous=None):
     """የባለቤቱን መመሪያ ተረድቶ በተጠየቀው ቋንቋ ንጹሕ ማስታወቂያ ብቻ ያዘጋጃል (ያለ ምንም ትርፍ ንግግር)።"""
-    if not GEMINI_CLIENTS:
+    if not GEMINI_CLIENT:
         return idea
     instruction = """
 You are a silent, professional announcement writer for Elon Musk Management.
@@ -918,20 +885,19 @@ STRICT RULES:
         "Previous announcement:\n" + previous + "\n\nOwner's requested changes:\n" + idea
     )
     try:
-        result = await gemini_generate_with_clients(
-            model=GEMINI_MODEL,
-            contents=prompt,
+        result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
+            model=GEMINI_MODEL, contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=instruction, temperature=0.5, max_output_tokens=800
             )
-        )
+        ))
         return result.text.strip() if result.text else idea
     except Exception as exc:
         print("Draft generation error:", exc)
         return idea
 
 async def create_daily_ad():
-    if not GEMINI_CLIENTS:
+    if not GEMINI_CLIENT:
         return None
     instruction = f"""
 Create one fresh, engaging Amharic Elon Musk Management Telegram advertisement about
@@ -941,13 +907,13 @@ Include {CHANNEL_LINK} and {CONTACT_USERNAME}. Return only the advertisement.
 """
     try:
         today = datetime.now(ETHIOPIA_TZ).strftime("%Y-%m-%d")
-        result = await gemini_generate_with_clients(
+        result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
             model=GEMINI_MODEL,
             contents=f"Write today's fresh Elon Musk Management advertisement. Date: {today}",
             config=types.GenerateContentConfig(
                 system_instruction=instruction, temperature=0.85, max_output_tokens=700
             )
-        )
+        ))
         ad = result.text.strip() if result.text else None
         if ad:
             if CHANNEL_LINK not in ad:
@@ -975,25 +941,14 @@ async def daily_ad_job(context):
     except Exception as exc:
         print("Daily ad job error:", exc)
 
-async def _fallback_daily_ad_loop(application):
-    while True:
-        now = datetime.now(ETHIOPIA_TZ)
-        target = now.replace(hour=4, minute=10, second=0, microsecond=0)
-        if target <= now:
-            target += timedelta(days=1)
-        await asyncio.sleep((target - now).total_seconds())
-        await daily_ad_job(application)
-
 async def post_init(application):
-    if application.job_queue is not None:
-        application.job_queue.run_daily(
-            daily_ad_job, time=time(hour=4, minute=10, tzinfo=ETHIOPIA_TZ),
-            name="elon_musk_daily_ad"
-        )
-        print("Daily advertisement scheduled for 04:10 Ethiopia time.")
-    else:
-        print("WARNING: JobQueue missing; using background scheduler for 04:10 Ethiopia time.")
-        asyncio.create_task(_fallback_daily_ad_loop(application))
+    if application.job_queue is None:
+        raise RuntimeError("JobQueue missing. Install python-telegram-bot[job-queue]==21.10")
+    application.job_queue.run_daily(
+        daily_ad_job, time=time(hour=4, minute=10, tzinfo=ETHIOPIA_TZ),
+        name="elon_musk_daily_ad"
+    )
+    print("Daily advertisement scheduled for 04:10 Ethiopia time.")
 
 # ========================= OWNER DRAFT WORKFLOW =========================
 def is_announcement_trigger(text):
@@ -1163,11 +1118,11 @@ async def detect_gender_and_lang(user):
     if cache_key in USER_PROFILE_CACHE:
         return USER_PROFILE_CACHE[cache_key]
 
-    if not GEMINI_CLIENTS or not first_name:
+    if not GEMINI_CLIENT or not first_name:
         return ("neutral", default_lang)
 
     try:
-        result = await gemini_generate_with_clients(
+        result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
             model=GEMINI_MODEL,
             contents=(
                 f"Analyze this Telegram user: first_name='{first_name}', last_name='{last_name}', telegram_language_code='{tg_lang}'.\n"
@@ -1179,7 +1134,7 @@ async def detect_gender_and_lang(user):
                 "Reply with ONLY two comma-separated words, e.g.: male, am OR female, en"
             ),
             config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=15),
-        )
+        ))
         ans = (result.text or "").strip().lower()
         parts = [p.strip() for p in ans.split(",")]
         gender = "neutral"
@@ -1343,15 +1298,11 @@ async def welcome(update, context):
 
         # አዲሱ አባል ቀድሞ ቦቱን Start ብሎት ከሆነ በPrivate ቻት ይልክለታል
         try:
-            if detected_lang == "am":
-                if gender == "male":
-                    dm_greeting = f"👋 እንኳን በደህና መጣህ {name}! ቋንቋህን ከታች ምረጥና ማንኛውንም ጥያቄ ጠይቀኝ፦"
-                elif gender == "female":
-                    dm_greeting = f"👋 እንኳን በደህና መጣሽ {name}! ቋንቋሽን ከታች ምረጪና ማንኛውንም ጥያቄ ጠይቂኝ፦"
-                else:
-                    dm_greeting = f"👋 እንኳን በደህና መጡ {name}! ቋንቋዎን ከታች ይምረጡና ማንኛውንም ጥያቄ ይጠይቁኝ፦"
-            else:
-                dm_greeting = f"👋 Welcome {name}! Choose your preferred language below, then ask me anything:"
+            dm_greeting = (
+                f"👋 እንኳን በደህና መጣህ {name}! ቋንቋህን ከታች ምረጥና ማንኛውንም ጥያቄ ጠይቀኝ፦"
+                if detected_lang == "am"
+                else f"👋 Welcome {name}! Choose your preferred language below, then ask me anything:"
+            )
             await context.bot.send_message(
                 chat_id=user.id,
                 text=dm_greeting,
@@ -1386,7 +1337,7 @@ async def welcome(update, context):
 PSYCHOLOGY_QUESTIONS = {
     "am": {
         1: {
-            "text": "🧭 <b>የገቢ ግብህን እወቅ — 1/3</b>\n\nከElon Musk Rewards ፕሮግራም በዋናነት ምን ማግኘት ትፈልጋለህ?",
+            "text": "🧭 **የገቢ ግብህን እወቅ — 1/3**\n\nከElon Musk Rewards ፕሮግራም በዋናነት ምን ማግኘት ትፈልጋለህ?",
             "options": [
                 ("💵 የመጀመሪያ ዲጂታል ገቢዬን መጀመር", "skill"),
                 ("🚀 የኦንላይን ስራዎችን (Tello) መስራት", "work"),
@@ -1395,7 +1346,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         2: {
-            "text": "🔎 <b>የሚያግድህን ነገር እንለይ — 2/3</b>\n\nአሁን የራስህን ገቢ ለመጀመር በብዛት የሚያስቸግርህ ምንድነው?",
+            "text": "🔎 **የሚያግድህን ነገር እንለይ — 2/3**\n\nአሁን የራስህን ገቢ ለመጀመር በብዛት የሚያስቸግርህ ምንድነው?",
             "options": [
                 ("ትክክለኛ መረጃ እና መመሪያ ማጣት", "information"),
                 ("ልምድ ወይም ክህሎት ማጣት", "experience"),
@@ -1404,7 +1355,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         3: {
-            "text": "🚀 <b>የመጀመሪያው እርምጃ — 3/3</b>\n\nዛሬ የመጀመሪያ ዶላርህን ለማግኘት ምን ለማድረግ ዝግጁ ነህ?",
+            "text": "🚀 **የመጀመሪያው እርምጃ — 3/3**\n\nዛሬ የመጀመሪያ ዶላርህን ለማግኘት ምን ለማድረግ ዝግጁ ነህ?",
             "options": [
                 ("10 ደቂቃ መመሪያዎችን በትጋት ማንበብ", "learn10"),
                 ("የግል የግብዣ ሊንኬን (Invite) ማጋራት", "read"),
@@ -1415,7 +1366,7 @@ PSYCHOLOGY_QUESTIONS = {
     },
     "en": {
         1: {
-            "text": "🧭 <b>Define Your Goal — 1/3</b>\n\nWhat is your main goal with the Elon Musk Rewards Program?",
+            "text": "🧭 **Define Your Goal — 1/3**\n\nWhat is your main goal with the Elon Musk Rewards Program?",
             "options": [
                 ("💵 Start my first online USD income", "skill"),
                 ("🚀 Complete remote tasks on Tello", "work"),
@@ -1424,7 +1375,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         2: {
-            "text": "🔎 <b>Identify Your Roadblock — 2/3</b>\n\nWhat has held you back most from earning online so far?",
+            "text": "🔎 **Identify Your Roadblock — 2/3**\n\nWhat has held you back most from earning online so far?",
             "options": [
                 ("Lack of clear guidance and information", "information"),
                 ("Lack of prior experience", "experience"),
@@ -1433,7 +1384,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         3: {
-            "text": "🚀 <b>Your First Step — 3/3</b>\n\nWhat are you ready to do today to earn your first USD?",
+            "text": "🚀 **Your First Step — 3/3**\n\nWhat are you ready to do today to earn your first USD?",
             "options": [
                 ("Spend 10 minutes reading the guide", "learn10"),
                 ("Share my personal referral link", "read"),
@@ -1444,7 +1395,7 @@ PSYCHOLOGY_QUESTIONS = {
     },
     "om": {
         1: {
-            "text": "🧭 <b>Galma Galii Keetii Addaan Baasi — 1/3</b>\n\nSagantaa Badhaasa Elon Musk irraa irra caalaa maal argachuu barbaadda?",
+            "text": "🧭 **Galma Galii Keetii Addaan Baasi — 1/3**\n\nSagantaa Badhaasa Elon Musk irraa irra caalaa maal argachuu barbaadda?",
             "options": [
                 ("💵 Galii dijitaalaa koo isa jalqabaa eegaluu", "skill"),
                 ("🚀 Hojiiwwan Tello hojjechuu", "work"),
@@ -1453,7 +1404,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         2: {
-            "text": "🔎 <b>Waan Si Danqu Addaan Baasi — 2/3</b>\n\nAmma galii kee eegaluuf irra caalaa maaltu si rakkisa?",
+            "text": "🔎 **Waan Si Danqu Addaan Baasi — 2/3**\n\nAmma galii kee eegaluuf irra caalaa maaltu si rakkisa?",
             "options": [
                 ("Odeeffannoo fi qajeelfama sirrii dhabuu", "information"),
                 ("Muuxannoo ykn dandeettii dhabuu", "experience"),
@@ -1462,7 +1413,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         3: {
-            "text": "🚀 <b>Tarkaanfii Jalqabaa — 3/3</b>\n\nHar'a doolaara kee isa jalqabaa argachuuf maal gochuuf qophaa'aa dha?",
+            "text": "🚀 **Tarkaanfii Jalqabaa — 3/3**\n\nHar'a doolaara kee isa jalqabaa argachuuf maal gochuuf qophaa'aa dha?",
             "options": [
                 ("Daqiiqaa 10 qajeelfamoota dubbisuu", "learn10"),
                 ("Liinkii affeerraa dhuunfaa koo qooduu", "read"),
@@ -1473,7 +1424,7 @@ PSYCHOLOGY_QUESTIONS = {
     },
     "ar": {
         1: {
-            "text": "🧭 <b>حدد هدفك المالي — 1/3</b>\n\nما هو هدفك الرئيسي من برنامج مكافآت إيلون ماسك؟",
+            "text": "🧭 **حدد هدفك المالي — 1/3**\n\nما هو هدفك الرئيسي من برنامج مكافآت إيلون ماسك؟",
             "options": [
                 ("💵 بدء أول دخل رقمي لي بالدولار", "skill"),
                 ("🚀 إنجاز المهام عن بُعد على Tello", "work"),
@@ -1482,7 +1433,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         2: {
-            "text": "🔎 <b>حدد العائق الأكبر — 2/3</b>\n\nما الذي يمنعك حالياً من بدء الربح عبر الإنترنت؟",
+            "text": "🔎 **حدد العائق الأكبر — 2/3**\n\nما الذي يمنعك حالياً من بدء الربح عبر الإنترنت؟",
             "options": [
                 ("نقص التوجيه والمعلومات الواضحة", "information"),
                 ("قلة الخبرة السابقة", "experience"),
@@ -1491,7 +1442,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         3: {
-            "text": "🚀 <b>خطوتك الأولى — 3/3</b>\n\nماذا أنت مستعد أن تفعل اليوم لكسب أول دولار لك؟",
+            "text": "🚀 **خطوتك الأولى — 3/3**\n\nماذا أنت مستعد أن تفعل اليوم لكسب أول دولار لك؟",
             "options": [
                 ("قراءة الدليل لمدة 10 دقائق", "learn10"),
                 ("مشاركة رابط الدعوة الخاص بي", "read"),
@@ -1502,7 +1453,7 @@ PSYCHOLOGY_QUESTIONS = {
     },
     "fr": {
         1: {
-            "text": "🧭 <b>Définissez Votre Objectif — 1/3</b>\n\nQuel est votre objectif principal avec le programme Elon Musk Rewards ?",
+            "text": "🧭 **Définissez Votre Objectif — 1/3**\n\nQuel est votre objectif principal avec le programme Elon Musk Rewards ?",
             "options": [
                 ("💵 Démarrer mon premier revenu en USD", "skill"),
                 ("🚀 Accomplir des tâches à distance sur Tello", "work"),
@@ -1511,7 +1462,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         2: {
-            "text": "🔎 <b>Identifiez Votre Obstacle — 2/3</b>\n\nQu'est-ce qui vous a le plus freiné jusqu'ici pour gagner en ligne ?",
+            "text": "🔎 **Identifiez Votre Obstacle — 2/3**\n\nQu'est-ce qui vous a le plus freiné jusqu'ici pour gagner en ligne ?",
             "options": [
                 ("Manque de conseils et d'informations claires", "information"),
                 ("Manque d'expérience préalable", "experience"),
@@ -1520,7 +1471,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         3: {
-            "text": "🚀 <b>Votre Premier Pas — 3/3</b>\n\nQu'êtes-vous prêt à faire aujourd'hui pour gagner vos premiers USD ?",
+            "text": "🚀 **Votre Premier Pas — 3/3**\n\nQu'êtes-vous prêt à faire aujourd'hui pour gagner vos premiers USD ?",
             "options": [
                 ("Lire le guide pendant 10 minutes", "learn10"),
                 ("Partager mon lien de parrainage personnel", "read"),
@@ -1531,7 +1482,7 @@ PSYCHOLOGY_QUESTIONS = {
     },
     "es": {
         1: {
-            "text": "🧭 <b>Define Tu Objetivo — 1/3</b>\n\n¿Cuál es tu objetivo principal con el Programa Elon Musk Rewards?",
+            "text": "🧭 **Define Tu Objetivo — 1/3**\n\n¿Cuál es tu objetivo principal con el Programa Elon Musk Rewards?",
             "options": [
                 ("💵 Iniciar mi primer ingreso online en USD", "skill"),
                 ("🚀 Completar tareas remotas en Tello", "work"),
@@ -1540,7 +1491,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         2: {
-            "text": "🔎 <b>Identifica Tu Obstáculo — 2/3</b>\n\n¿Qué es lo que más te ha frenado hasta ahora para ganar dinero online?",
+            "text": "🔎 **Identifica Tu Obstáculo — 2/3**\n\n¿Qué es lo que más te ha frenado hasta ahora para ganar dinero online?",
             "options": [
                 ("Falta de guía e información clara", "information"),
                 ("Falta de experiencia previa", "experience"),
@@ -1549,7 +1500,7 @@ PSYCHOLOGY_QUESTIONS = {
             ],
         },
         3: {
-            "text": "🚀 <b>Tu Primer Paso — 3/3</b>\n\n¿Qué estás listo para hacer hoy para ganar tus primeros USD?",
+            "text": "🚀 **Tu Primer Paso — 3/3**\n\n¿Qué estás listo para hacer hoy para ganar tus primeros USD?",
             "options": [
                 ("Dedicar 10 minutos a leer la guía", "learn10"),
                 ("Compartir mi enlace personal de invitación", "read"),
@@ -1584,7 +1535,7 @@ async def send_psychology_question(chat_id, user_id, step, context):
         chat_id=chat_id,
         text=question["text"],
         reply_markup=InlineKeyboardMarkup(rows),
-        parse_mode="HTML",
+        parse_mode="Markdown",
     )
     context.user_data["psy_active_message_id"] = sent.message_id
 
@@ -1613,45 +1564,45 @@ def build_personal_guidance(answers, lang="en"):
             "explore": "ዛሬ ያሉትን እድሎች በጥንቃቄ መመርመርህ ጥሩ መነሻ ነው።",
         }.get(action, "ትንሽ እርምጃ መውሰድህ ጥሩ መነሻ ነው።")
         return (
-            "🌱 <b>የElon Musk Rewards የመጀመሪያ መመሪያህ</b>\n\n"
+            "🌱 **የElon Musk Rewards የመጀመሪያ መመሪያህ**\n\n"
             + goal_text + "\n\n" + obstacle_text + "\n\n" + action_text + "\n\n"
-            "💡 <b>ለማስታወስ፦</b> ትልቅ ውጤት በትንሽ፣ በተደጋጋሚ እርምጃዎች ሊገነባ ይችላል።\n\n"
+            "💡 **ለማስታወስ፦** ትልቅ ውጤት በትንሽ፣ በተደጋጋሚ እርምጃዎች ሊገነባ ይችላል።\n\n"
             "👑 እንኳን ወደ Elon Musk Rewards ማኔጅመንት በደህና መጣህ!"
         )
 
     if lang == "om":
         return (
-            "🌱 <b>Qajeelfama Jalqabaa Elon Musk Rewards Keetii</b>\n\n"
+            "🌱 **Qajeelfama Jalqabaa Elon Musk Rewards Keetii**\n\n"
             "🎯 Galma kee irratti xiyyeeffadhuutii tarkaanfii salphaa har'uma fudhadhu.\n\n"
             "📱 Bilbilaa fi intarneetii qofa qabaachuun gahaa dha — badhaasa guyyaa $0.05 fudhadhu, hojii Tello ilaali, akkasumas liinkii affeerraa kee hiriyoota keetiif qoodi.\n\n"
-            "💡 <b>Yaadadhu:</b> Bu'aan guddaan tarkaanfii xixiqqoo guyyaa guyyaan fudhatamaniin ijaarama.\n\n"
+            "💡 **Yaadadhu:** Bu'aan guddaan tarkaanfii xixiqqoo guyyaa guyyaan fudhatamaniin ijaarama.\n\n"
             "👑 Baga gara Maaneejimantii Elon Musk Rewards nagaan dhuftan!"
         )
 
     if lang == "ar":
         return (
-            "🌱 <b>دليلك الشخصي للبدء في Elon Musk Rewards</b>\n\n"
+            "🌱 **دليلك الشخصي للبدء في Elon Musk Rewards**\n\n"
             "🎯 ركّز على هدف واحد واضح وابدأ بخطوات بسيطة اليوم.\n\n"
             "📱 وجود هاتف وإنترنت كافٍ تماماً — اجمع مكافأتك اليومية ($0.05)، وتابع مهام Tello، وشارك رابط الدعوة الخاص بك مع أصدقائك.\n\n"
-            "💡 <b>تذكّر:</b> النتائج الكبيرة تُبنى من خلال خطوات صغيرة ومستمرة.\n\n"
+            "💡 **تذكّر:** النتائج الكبيرة تُبنى من خلال خطوات صغيرة ومستمرة.\n\n"
             "👑 مرحباً بك في إدارة Elon Musk Rewards!"
         )
 
     if lang == "fr":
         return (
-            "🌱 <b>Votre Guide Personnel Elon Musk Rewards</b>\n\n"
+            "🌱 **Votre Guide Personnel Elon Musk Rewards**\n\n"
             "🎯 Concentrez-vous sur un objectif clair et passez à l'action dès aujourd'hui.\n\n"
             "📱 Un simple smartphone et une connexion internet suffisent — réclamez votre bonus quotidien de $0.05, découvrez Tello et partagez votre lien de parrainage.\n\n"
-            "💡 <b>À retenir :</b> Les grands résultats se construisent par de petites actions régulières.\n\n"
+            "💡 **À retenir :** Les grands résultats se construisent par de petites actions régulières.\n\n"
             "👑 Bienvenue chez Elon Musk Rewards Management !"
         )
 
     if lang == "es":
         return (
-            "🌱 <b>Tu Guía Personal de Elon Musk Rewards</b>\n\n"
+            "🌱 **Tu Guía Personal de Elon Musk Rewards**\n\n"
             "🎯 Enfócate en un objetivo claro y da el primer paso hoy mismo.\n\n"
             "📱 Tener un teléfono e internet es más que suficiente — reclama tu bono diario de $0.05, revisa Tello y comparte tu enlace de invitación.\n\n"
-            "💡 <b>Recuerda:</b> Los grandes resultados se construyen con acciones pequeñas y constantes.\n\n"
+            "💡 **Recuerda:** Los grandes resultados se construyen con acciones pequeñas y constantes.\n\n"
             "👑 ¡Bienvenido a Elon Musk Rewards Management!"
         )
 
@@ -1674,9 +1625,9 @@ def build_personal_guidance(answers, lang="en"):
         "explore": "Exploring the reward options carefully today sets you up for steady growth.",
     }.get(action, "Taking action today is a great start.")
     return (
-        "🌱 <b>Your Personal Elon Musk Rewards Guide</b>\n\n"
+        "🌱 **Your Personal Elon Musk Rewards Guide**\n\n"
         + goal_text + "\n\n" + obstacle_text + "\n\n" + action_text + "\n\n"
-        "💡 <b>Remember:</b> Big results are built through small, consistent actions.\n\n"
+        "💡 **Remember:** Big results are built through small, consistent actions.\n\n"
         "👑 Welcome to Elon Musk Rewards Management!"
     )
 
@@ -1757,7 +1708,7 @@ async def psychology_callback(update, context):
         chat_id=query.message.chat.id,
         text=build_personal_guidance(answers, lang=lang),
         reply_markup=work_keyboard(lang=lang),
-        parse_mode="HTML",
+        parse_mode="Markdown",
         disable_web_page_preview=True,
     )
     context.user_data.pop("psy_answers", None)
@@ -1874,7 +1825,7 @@ async def verify_member(update, context):
 async def handle_voice(update, context):
     if not update.message or not update.message.voice:
         return
-    if not GEMINI_CLIENTS:
+    if not GEMINI_CLIENT:
         await update.message.reply_text("⚠️ AI Management is currently offline.")
         return
     try:
@@ -1927,6 +1878,7 @@ async def start(update, context):
     lang_code = "en"
     if user:
         data = load_community_data()
+        is_new = str(user.id) not in data["users"]
         record = ensure_user_record(data, user)
 
         if not record.get("lang"):
@@ -1935,14 +1887,9 @@ async def start(update, context):
             record["lang_source"] = "auto"
         lang_code = record.get("lang") or "en"
 
-        if not record.get("referred_by") and context.args and context.args[0].startswith("ref_"):
+        if is_new and context.args and context.args[0].startswith("ref_"):
             referrer_id = context.args[0][4:]
-            if (
-                referrer_id.isdigit()
-                and referrer_id != str(user.id)
-                and referrer_id in data["users"]
-                and data["users"][referrer_id].get("referred_by") != str(user.id)
-            ):
+            if referrer_id.isdigit() and referrer_id != str(user.id) and referrer_id in data["users"]:
                 record["referred_by"] = referrer_id
                 data["users"][referrer_id]["referrals"] += 1
                 ref_lang = data["users"][referrer_id].get("lang") or "en"
@@ -1970,12 +1917,11 @@ async def start(update, context):
 
         if context.args and context.args[0] == "psy_start":
             if not context.user_data.get("psy_done"):
-                step = context.user_data.get("psy_step") or 1
-                context.user_data["psy_step"] = step
+                context.user_data["psy_step"] = 1
                 await send_psychology_question(
                     chat_id=update.effective_chat.id,
                     user_id=user.id,
-                    step=step,
+                    step=1,
                     context=context,
                 )
                 return
