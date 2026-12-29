@@ -39,7 +39,7 @@ CONTACT_USERNAME = "@Elonmuskk_6"
 CONTACT_LINK = "https://t.me/Elonmuskk_6"
 
 BASE_DIR = Path(__file__).resolve().parent
-IMAGE = BASE_DIR / "1796563901556.png"
+IMAGE = BASE_DIR / "1796563901556.png,lv_0_20261229090320.mp4"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
