@@ -1323,10 +1323,10 @@ async def welcome(update, context):
 
         # Welcome ፎቶ እና ቁልፎች
         try:
-            if IMAGE.exists():
-                with IMAGE.open("rb") as photo:
-                    await update.message.reply_photo(
-                        photo=photo, caption=text, reply_markup=keyboard
+            if VIDEO.exists():
+                with VIDEO.open("rb") as video:
+                    await update.message.reply_video(
+                        video=video, caption=text, reply_markup=keyboard
                     )
             else:
                 await update.message.reply_text(text, reply_markup=keyboard)
