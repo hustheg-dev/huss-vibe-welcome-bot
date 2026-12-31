@@ -45,7 +45,7 @@ CONTACT_USERNAME = "@Hussvibewelcombot"
 CONTACT_LINK = "https://t.me/Hussvibewelcombot"
 
 BASE_DIR = Path(__file__).resolve().parent
-VIDEO = BASE_DIR / "✅"
+VIDEO = BASE_DIR / "asgeba"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
