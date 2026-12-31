@@ -42,10 +42,10 @@ CHANNEL = "@Johndanielfoundation"
 CHANNEL_LINK = "https://t.me/Johndanielfoundation"
 TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=2115950"
 CONTACT_USERNAME = "@Hussvibewelcombot"
-CONTACT_LINK = "https://t.me/johndanield"
+CONTACT_LINK = "https://t.me/Hussvibewelcombot"
 
 BASE_DIR = Path(__file__).resolve().parent
-VIDEO = BASE_DIR / "lv_0_20261229090320.mp4"
+VIDEO = BASE_DIR / "✅"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
