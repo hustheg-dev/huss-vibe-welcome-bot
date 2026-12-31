@@ -37,15 +37,17 @@ BROADCAST_VOICE_NAME = "Fenrir"  # ዲፕ እና አነቃቂ ድምፅ (የማ�
 BRAND_NAME_AM = "ጆን ዳንኤል ፋውንዴሽን"
 BRAND_NAME_EN = "John Daniel Foundation"
 
+BOT_USERNAME = "Hussvibewelcombot"
+BOT_LINK = f"https://t.me/{BOT_USERNAME}"
+
 GROUP_LINK = "https://t.me/johndanielfoundetion"
 CHANNEL = "@Johndanielfoundation"
 CHANNEL_LINK = "https://t.me/Johndanielfoundation"
 TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=2115950"
-CONTACT_USERNAME = "@Hussvibewelcombot"
-CONTACT_LINK = "https://t.me/Hussvibewelcombot"
+CONTACT_USERNAME = "@johndanield"
+CONTACT_LINK = "https://t.me/johndanield"
 
 BASE_DIR = Path(__file__).resolve().parent
-VIDEO = BASE_DIR / "asgeba"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
@@ -208,6 +210,7 @@ def work_keyboard(lang="am"):
 def draft_keyboard():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("✅ Approve & Send", callback_data="draft_approve")],
+        [InlineKeyboardButton("📌 Approve, Send & Pin", callback_data="draft_approve_pin")],
         [
             InlineKeyboardButton("✏️ Edit", callback_data="draft_edit"),
             InlineKeyboardButton("❌ Cancel", callback_data="draft_cancel"),
@@ -291,7 +294,7 @@ def build_fake_payout_message():
             f"👤 ስም፦ **{full_name}**\n"
             f"🏦 ባንክ፦ {bank_name} (`{account}`)\n"
             f"👥 ብዛት፦ {invites} ሰዎችን {because_verb}\n\n"
-            f"🔥 ቀጣዩ ተሸላሚ እርስዎ ይሁኑ! የግል ሊንክዎን ለመውሰድ ቦቱን ነክተው /invite ይበሉ።\n"
+            f"🔥 ቀጣዩ ተሸላሚ እርስዎ ይሁኑ! የግል ሊንክዎን ለመውሰድ @{BOT_USERNAME} ን ነክተው /invite ይበሉ።\n"
             f"🏛 {BRAND_NAME_AM}"
         ),
     ]
@@ -368,8 +371,9 @@ def build_start_menu_text(lang="am", is_owner=False):
             f"🏛 እንኳን ወደ {BRAND_NAME_AM} ማኔጅመንት ቦት በደህና መጣህ!\n\n"
             f"ስለ {TARGET_REWARD_BIRR:,} ብር እርዳታና ሽልማት፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n"
             "🌍 ቋንቋ ለመቀየር /lang በለኝ።\n\n"
-            "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» ብለህ ጻፍ/ተናገር።\n"
-            "🎙️ ጽሑፍን በድምፅ ወደ Group ለመላክ /voice በለኝ።"
+            "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» / «መልእክት ላክ» ብለህ ጻፍ/ተናገር።\n"
+            "🎙️ ጽሑፍን በድምፅ ወደ Group ለመላክ /voice በለኝ።\n"
+            "📌 መጨረሻ የተላከን መልእክት ፒን ለማድረግ «ፒን ላይ አስቀምጥ» በለኝ።"
         )
     menus = {
         "am": (
@@ -463,8 +467,7 @@ async def build_invite_text(user, context):
     record = ensure_user_record(data, user)
     lang = record.get("lang") or "am"
     save_community_data(data)
-    bot_username = context.bot.username or (await context.bot.get_me()).username
-    invite_link = f"https://t.me/{bot_username}?start=ref_{user.id}"
+    invite_link = f"https://t.me/{BOT_USERNAME}?start=ref_{user.id}"
     refs = record["referrals"]
     remaining = max(0, TARGET_INVITES - refs)
     balance = calc_birr(refs, record.get("points", 0))
@@ -880,8 +883,8 @@ async def create_group_draft(idea, previous=None):
 You are a silent, professional announcement writer for {BRAND_NAME_EN} ({BRAND_NAME_AM}).
 STRICT RULES:
 1. Follow the requested output language 100% strictly. Do NOT mix languages.
-2. NEVER include any conversational intro, acknowledgment, or outro.
-3. Output ONLY the final, ready-to-send announcement text itself and NOTHING else.
+2. NEVER include any conversational intro, acknowledgment, explanation, or outro (NO "Sure!", "Here is the message:", "ይህንን መልእክት አዘጋጅቼልሃለሁ", "እሺ እንዳልከኝ አዘጋጃለሁ", "ይኸውልህ").
+3. Output ONLY the final, exact, ready-to-send announcement text itself and NOTHING else.
 """
     prompt = idea if not previous else (
         "Previous announcement:\n" + previous + "\n\nOwner's requested changes:\n" + idea
@@ -964,10 +967,29 @@ def is_announcement_trigger(text):
     lowered = text.lower()
     return any(w in lowered for w in (
         "ለgroup", "ለግሩፕ", "ለግሩፑ", "ለአባላት", "ለሜምበሮች",
-        "መልዕክት አዘጋጅ", "ማስታወቂያ አዘጋጅ",
-        "መልእክት አስተላልፍ", "መልዕክት አስተላልፍ", "አስተላልፍ", "መልእክት ላክ",
+        "መልእክት አዘጋጅ", "መልዕክት አዘጋጅ", "ማስታወቂያ አዘጋጅ",
+        "መልእክት አስተላልፍ", "መልዕክት አስተላልፍ", "መልእክት አስተላለፍ", "መልዕክት አስተላለፍ",
+        "አስተላልፍ", "አስተላለፍ", "መልእክት ላክ", "መልዕክት ላክ",
         "prepare group", "group message", "create announcement", "announcement"
     ))
+
+def is_pin_trigger(text):
+    lowered = text.lower().strip()
+    return any(w in lowered for w in (
+        "ፒን አድርግ", "ፒን አድርገው", "ፒን ላይ", "ፒን ስቀል", "pin it", "pin message", "pin"
+    ))
+
+async def pin_last_group_message(update, context):
+    msg_id = context.bot_data.get("last_group_msg_id")
+    if not GROUP_ID or not msg_id:
+        await update.message.reply_text("⚠️ ፒን የሚደረግ የተላከ መልእክት አልተገኘም።")
+        return
+    try:
+        await context.bot.pin_chat_message(chat_id=GROUP_ID, message_id=msg_id)
+        await update.message.reply_text("📌 መልእክቱ ግሩፑ ላይ ፒን (Pin) ተደርጓል!")
+    except Exception as exc:
+        print("Pin message error:", exc)
+        await update.message.reply_text("⚠️ ፒን ማድረግ አልተቻለም። ቦቱ ግሩፑ ውስጥ Pin Messages ፈቃድ ያለው Admin መሆኑን አረጋግጥ።")
 
 async def post_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.effective_user or update.effective_user.id != OWNER_ID:
@@ -975,7 +997,7 @@ async def post_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["draft_state"] = "waiting_idea"
     await update.message.reply_text(
         "እሺ፣ ምንድን ነው መልዕክቱ?\n"
-        "በጽሑፍ ወይም በድምፅ ላክልኝ፤ Preview አሳይህና ✅ Approve & Send ስትል ወደ ግሩፑ እልከዋለሁ።"
+        "በጽሑፍ ወይም በድምፅ ላክልኝ፤ Approve ስትል ወደ ግሩፑ እልከዋለሁ።"
     )
 
 async def voice_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -983,7 +1005,6 @@ async def voice_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     text = " ".join(context.args).strip()
     if text:
-        await update.message.reply_text("🎙️ ድምፁን እያዘጋጀሁ ነው...")
         draft = await create_group_draft(text)
         await show_voice_draft(update, context, draft)
         return
@@ -995,9 +1016,11 @@ async def show_text_draft(update, context, draft):
     context.user_data["draft_type"] = "text"
     context.user_data["draft_state"] = "preview"
     context.user_data.pop("draft_voice", None)
+    # ያለ ምንም ትርፍ ጽሑፍ ቀጥታ መልዕክቱን ብቻ ከቁልፎቹ ጋር ያሳያል
     await update.message.reply_text(
-        "📝 GROUP MESSAGE PREVIEW\n\n" + draft + "\n\n👇 መልዕክቱን አረጋግጥ፦",
-        reply_markup=draft_keyboard()
+        draft,
+        reply_markup=draft_keyboard(),
+        disable_web_page_preview=True,
     )
 
 async def show_voice_draft(update, context, draft):
@@ -1011,16 +1034,15 @@ async def show_voice_draft(update, context, draft):
         context.user_data["draft_voice"] = audio
         context.user_data["draft_type"] = "voice"
         context.user_data["draft_state"] = "preview"
-        await update.message.reply_text("🎙️ የድምፅ ማስታወቂያ Preview፦\n\n" + draft)
+        await update.message.reply_text(draft, disable_web_page_preview=True)
         stream = io.BytesIO(audio)
         stream.name = "foundation_voice.ogg"
         await update.message.reply_voice(
-            voice=stream, caption=f"🎙️ {BRAND_NAME_EN} Voice Preview",
-            reply_markup=draft_keyboard()
+            voice=stream,
+            reply_markup=draft_keyboard(),
         )
     except Exception as exc:
         print("Voice draft error:", exc)
-        await update.message.reply_text("⚠️ የድምፅ Preview አልተዘጋጀም፤ በጽሑፍ አሳይቼሃለሁ።")
         await show_text_draft(update, context, draft)
 
 async def owner_text_message(update, context):
@@ -1029,19 +1051,20 @@ async def owner_text_message(update, context):
     text = update.message.text.strip()
     state = context.user_data.get("draft_state")
     if state == "waiting_voice_text":
-        await update.message.reply_text("🎙️ ድምፁን እያዘጋጀሁ ነው...")
         draft = await create_group_draft(text)
         await show_voice_draft(update, context, draft)
         return
     if state in ("waiting_idea", "waiting_edit"):
         previous = context.user_data.get("draft_text") if state == "waiting_edit" else None
         previous_type = context.user_data.get("draft_type")
-        await update.message.reply_text("🤖 መልዕክቱን እያዘጋጀሁ ነው...")
         draft = await create_group_draft(text, previous)
         if state == "waiting_edit" and previous_type == "voice":
             await show_voice_draft(update, context, draft)
         else:
             await show_text_draft(update, context, draft)
+        return
+    if is_pin_trigger(text):
+        await pin_last_group_message(update, context)
         return
     if is_announcement_trigger(text):
         context.user_data["draft_state"] = "waiting_idea"
@@ -1052,7 +1075,6 @@ async def owner_text_message(update, context):
 async def owner_voice_announcement(update, context, transcript):
     state = context.user_data.get("draft_state")
     previous = context.user_data.get("draft_text") if state == "waiting_edit" else None
-    await update.message.reply_text("🎙️ ድምፁን እያዘጋጀሁ ነው...")
     draft = await create_group_draft(transcript, previous)
     await show_voice_draft(update, context, draft)
 
@@ -1077,7 +1099,8 @@ async def draft_callback(update, context):
         await query.edit_message_reply_markup(reply_markup=None)
         await query.message.reply_text("✏️ ምን እንድቀይር ትፈልጋለህ? በጽሑፍ ወይም በድምፅ ንገረኝ።")
         return
-    if action == "draft_approve":
+    if action in ("draft_approve", "draft_approve_pin"):
+        should_pin = (action == "draft_approve_pin")
         draft = context.user_data.get("draft_text")
         kind = context.user_data.get("draft_type")
         if not draft or not GROUP_ID:
@@ -1086,18 +1109,32 @@ async def draft_callback(update, context):
         try:
             if kind == "voice":
                 audio = context.user_data.get("draft_voice")
+                if not audio:
+                    await query.answer("የድምፅ ፋይሉ አልተገኘም።", show_alert=True)
+                    return
                 stream = io.BytesIO(audio)
                 stream.name = "foundation_voice.ogg"
-                await context.bot.send_voice(chat_id=GROUP_ID, voice=stream, caption=f"🏛 {BRAND_NAME_AM}")
+                sent = await context.bot.send_voice(chat_id=GROUP_ID, voice=stream, caption=f"🏛 {BRAND_NAME_AM}")
             else:
-                await context.bot.send_message(
+                sent = await context.bot.send_message(
                     chat_id=GROUP_ID, text=draft, disable_web_page_preview=True
                 )
+            context.bot_data["last_group_msg_id"] = sent.message_id
+
+            pin_note = ""
+            if should_pin:
+                try:
+                    await context.bot.pin_chat_message(chat_id=GROUP_ID, message_id=sent.message_id)
+                    pin_note = " እና ፒን (Pin) ተደርጓል! 📌"
+                except Exception as exc:
+                    print("Auto-pin error:", exc)
+                    pin_note = "\n⚠️ (ግን ፒን ማድረግ አልተቻለም—ቦቱ Pin ፈቃድ እንዳለው አረጋግጥ)"
+
             for key in ("draft_text", "draft_voice", "draft_type", "draft_state"):
                 context.user_data.pop(key, None)
             await query.answer("ተልኳል!")
             await query.edit_message_reply_markup(reply_markup=None)
-            await query.message.reply_text(f"✅ መልዕክቱ ወደ {BRAND_NAME_AM} ግሩፕ ተልኳል!")
+            await query.message.reply_text(f"✅ መልዕክቱ ወደ {BRAND_NAME_AM} ግሩፕ ተልኳል{pin_note}")
         except Exception as exc:
             print("Broadcast send error:", exc)
             await query.answer("መላክ አልተቻለም።", show_alert=True)
@@ -1219,7 +1256,6 @@ def build_welcome_text(name, gender, lang="am"):
 async def welcome(update, context):
     if not update.message:
         return
-    bot_username = context.bot.username or (await context.bot.get_me()).username
 
     for user in update.message.new_chat_members:
         if user.is_bot:
@@ -1247,7 +1283,7 @@ async def welcome(update, context):
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("📢 JOIN OFFICIAL CHANNEL", url=CHANNEL_LINK)],
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
-            [InlineKeyboardButton(private_btn_label, url=CONTACT_LINK)],
+            [InlineKeyboardButton(private_btn_label, url=f"{BOT_LINK}?start=welcome")],
             *language_buttons(user.id),
         ])
 
@@ -1260,15 +1296,11 @@ async def welcome(update, context):
         except Exception as exc:
             print("Welcome voice send error:", exc)
 
-        # Welcome ቪዲዮ እና ቁልፎች
+        # Welcome ጽሑፍ እና ቁልፎች (ቪዲዮው ለጊዜው ጠፍቷል)
         try:
-            if VIDEO.exists():
-                with VIDEO.open("rb") as video:
-                    await update.message.reply_video(
-                        video=video, caption=text, reply_markup=keyboard, parse_mode="Markdown"
-                    )
-            else:
-                await update.message.reply_text(text, reply_markup=keyboard, parse_mode="Markdown")
+            await update.message.reply_text(
+                text, reply_markup=keyboard, parse_mode="Markdown", disable_web_page_preview=True
+            )
         except Exception as exc:
             print("Welcome message error:", exc)
 
@@ -1303,9 +1335,9 @@ async def verify_member(update, context):
         await query.edit_message_reply_markup(reply_markup=None)
         await query.message.reply_text(
             f"🎉 እንኳን ደስ አለህ! አባልነትህ ተረጋግጧል።\n"
-            f"🎁 የግል መጋበዣ ሊንክህን ለመውሰድና {TARGET_REWARD_BIRR:,} ብር ለማግኘት ቦቱን ንካና /invite በል።"
+            f"🎁 የግል መጋበዣ ሊንክህን ለመውሰድና {TARGET_REWARD_BIRR:,} ብር ለማግኘት @{BOT_USERNAME} ን ንካና /invite በል።"
             if lang == "am"
-            else f"🎉 Verified! Message the bot with /invite to get your link and earn {TARGET_REWARD_BIRR:,} ETB."
+            else f"🎉 Verified! Message @{BOT_USERNAME} with /invite to get your link and earn {TARGET_REWARD_BIRR:,} ETB."
         )
     except Exception as exc:
         print("Membership verification error:", exc)
@@ -1329,9 +1361,12 @@ async def handle_voice(update, context):
             if state in ("waiting_idea", "waiting_edit", "waiting_voice_text"):
                 await owner_voice_announcement(update, context, transcript)
                 return
+            if is_pin_trigger(transcript):
+                await pin_last_group_message(update, context)
+                return
             if is_announcement_trigger(transcript):
                 context.user_data["draft_state"] = "waiting_idea"
-                await update.message.reply_text("እሺ፣ ምንድን ነው መልዕክቱ? ላክልኝ።")
+                await update.message.reply_text("እሺ፣ ምንድን ነው መልዕክቱ? በጽሑፍ ወይም በድምፅ ላክልኝ።")
                 return
 
         saved_code, saved_lang_name, lang_source = get_user_lang_info(update.effective_user.id)
@@ -1411,7 +1446,7 @@ def main():
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(CallbackQueryHandler(verify_member, pattern=r"^verify:\d+$"))
     app.add_handler(CallbackQueryHandler(language_callback, pattern=r"^lang:"))
-    app.add_handler(CallbackQueryHandler(draft_callback, pattern=r"^draft_(approve|edit|cancel)$"))
+    app.add_handler(CallbackQueryHandler(draft_callback, pattern=r"^draft_(approve|approve_pin|edit|cancel)$"))
     app.add_handler(CallbackQueryHandler(community_callback, pattern=r"^comm_(invite|checkin|top)$"))
 
     app.add_handler(MessageHandler(
@@ -1430,5 +1465,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
