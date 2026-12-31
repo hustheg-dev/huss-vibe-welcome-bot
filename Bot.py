@@ -41,7 +41,7 @@ GROUP_LINK = "https://t.me/johndanielfoundetion"
 CHANNEL = "@Johndanielfoundation"
 CHANNEL_LINK = "https://t.me/Johndanielfoundation"
 TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=2115950"
-CONTACT_USERNAME = "@johndanield"
+CONTACT_USERNAME = "@Hussvibewelcombot"
 CONTACT_LINK = "https://t.me/johndanield"
 
 BASE_DIR = Path(__file__).resolve().parent
