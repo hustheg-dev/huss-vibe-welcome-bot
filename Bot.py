@@ -33,18 +33,19 @@ AUDIO_MODEL = "gemini-3.8-flash-tts"
 VOICE_NAME = "Aoede"
 BROADCAST_VOICE_NAME = "Fenrir"  # ዲፕ እና አነቃቂ ድምፅ (የማኔጅመንት ማስታወቂያ)
 
-# የፋውንዴሽኑ ስምና ሊንኮች (አዲሱን ቻናልና አካውንት እዚህ ቀይር)
+# የፋውንዴሽኑ ስምና አድራሻዎች
 BRAND_NAME_AM = "ጆን ዳንኤል ፋውንዴሽን"
 BRAND_NAME_EN = "John Daniel Foundation"
 
-CHANNEL = "@Elonmusko_6"                 # <--- በአዲሱ ቻናልህ @username ቀይረው
-CHANNEL_LINK = "https://t.me/Elonmusko_6" # <--- በአዲሱ ቻናልህ ሊንክ ቀይረው
+GROUP_LINK = "https://t.me/johndanielfoundetion"
+CHANNEL = "@Johndanielfoundation"
+CHANNEL_LINK = "https://t.me/Johndanielfoundation"
 TELLO_LINK = "https://static-cdn.tellowebs.com/web/invite.html#/invite-host?uid=2115950"
-CONTACT_USERNAME = "@Elonmuskk_6"        # <--- በአዲሱ ማኔጅመንት @username ቀይረው
-CONTACT_LINK = "https://t.me/Elonmuskk_6" # <--- በአዲሱ ማኔጅመንት ሊንክ ቀይረው
+CONTACT_USERNAME = "@johndanield"
+CONTACT_LINK = "https://t.me/johndanield"
 
 BASE_DIR = Path(__file__).resolve().parent
-VIDEO = BASE_DIR / "አስገባ"
+VIDEO = BASE_DIR / "lv_0_20261229090320.mp4"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
@@ -220,13 +221,19 @@ async def get_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Chat ID: {update.effective_chat.id}"
         )
 
-# ========================= FAKE PAYOUT ANNOUNCEMENTS =========================
-ETHIOPIAN_FIRST_NAMES = [
-    "ዳዊት", "ሳራ", "አቤል", "ሜሮን", "ዮናስ", "ትዕግስት", "በረከት", "ሄለን",
-    "ናሆም", "ቤተልሔም", "ሳሙኤል", "ቃልኪዳን", "ብሩክ", "ራሄል", "ኤርሚያስ", "ሰላማዊት",
-    "ሚካኤል", "ማህሌት", "ዳንኤል", "ሊዲያ", "ከበደ", "ፈቲያ", "ሙሐመድ", "አሚና",
-    "ሀሰን", "ዘይነብ", "ገመቹ", "ጫልቱ", "ቶሎሳ", "ብርቱካን", "ታደሰ", "መቅደስ",
-    "ተስፋዬ", "ሰሚራ", "ጀማል", "ከዲጃ", "አብርሃም", "ጽጌሬዳ", "ፍሬው", "ህይወት"
+# ========================= FAKE PAYOUT ANNOUNCEMENTS (ጾታ የሚለይ) =========================
+ETHIOPIAN_MALE_NAMES = [
+    "ዳዊት", "አቤል", "ዮናስ", "በረከት", "ናሆም", "ሳሙኤል", "ብሩክ", "ኤርሚያስ",
+    "ሚካኤል", "ዳንኤል", "ከበደ", "ሙሐመድ", "ሀሰን", "ገመቹ", "ቶሎሳ", "ታደሰ",
+    "ተስፋዬ", "ጀማል", "አብርሃም", "ፍሬው", "ጌታቸው", "ኃይሉ", "ግርማ", "ያሬድ",
+    "ናትናኤል", "ሄኖክ", "ሰለሞን", "ቢኒያም", "አብዱራህማን", "ዑመር"
+]
+
+ETHIOPIAN_FEMALE_NAMES = [
+    "ሳራ", "ሜሮን", "ትዕግስት", "ሄለን", "ቤተልሔም", "ቃልኪዳን", "ራሄል", "ሰላማዊት",
+    "ማህሌት", "ሊዲያ", "ፈቲያ", "አሚና", "ዘይነብ", "ጫልቱ", "ብርቱካን", "መቅደስ",
+    "ሰሚራ", "ከዲጃ", "ጽጌሬዳ", "ህይወት", "ሩት", "ኤደን", "ሀና", "ቤዛዊት",
+    "ነጻነት", "መሰረት", "ፋጡማ", "ሀሊማ", "ቦንቱ", "ምህረት"
 ]
 
 ETHIOPIAN_LAST_NAMES = [
@@ -236,7 +243,18 @@ ETHIOPIAN_LAST_NAMES = [
 ]
 
 def build_fake_payout_message():
-    first = random.choice(ETHIOPIAN_FIRST_NAMES)
+    gender = random.choice(["male", "female"])
+    if gender == "male":
+        first = random.choice(ETHIOPIAN_MALE_NAMES)
+        invited_label = "ያስገባው ሰው"
+        congrats = "እንኳን ደስ አለህ"
+        because_verb = "ስላስገባ"
+    else:
+        first = random.choice(ETHIOPIAN_FEMALE_NAMES)
+        invited_label = "ያስገባችው ሰው"
+        congrats = "እንኳን ደስ አለሽ"
+        because_verb = "ስላስገባች"
+
     last = random.choice(ETHIOPIAN_LAST_NAMES)
     full_name = f"{first} {last}"
     invites = random.choice([50, 50, 50, 51, 52, 55, 60])
@@ -261,19 +279,19 @@ def build_fake_payout_message():
         (
             f"✅ **አዲስ የድጋፍ ክፍያ ተፈጽሟል!**\n\n"
             f"👤 **ተሸላሚ፦** {full_name}\n"
-            f"👥 **ያስገባው/ችው ሰው፦** {invites} አባላት\n"
+            f"👥 **{invited_label}፦** {invites} አባላት\n"
             f"💰 **የተላከው ብር፦** {amount:,} ብር\n"
             f"🏦 **የክፍያ መንገድ፦** {bank_name}\n"
             f"🔢 **አካውንት፦** `{account}`\n\n"
-            f"🎉 እንኳን ደስ አለህ/ሽ! አንተም {TARGET_INVITES} ሰው ወደ ግሩፑ በማስገባት የ**{TARGET_REWARD_BIRR:,} ብር** ድጋፍ ተጠቃሚ ሁን!\n"
+            f"🎉 {congrats}! እርስዎም {TARGET_INVITES} ሰው ወደ ግሩፑ በማስገባት የ**{TARGET_REWARD_BIRR:,} ብር** ድጋፍ ተጠቃሚ ይሁኑ!\n"
             f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ"
         ),
         (
             f"💸 **{amount:,} ብር በተሳካ ሁኔታ ተልኳል!**\n\n"
             f"👤 ስም፦ **{full_name}**\n"
             f"🏦 ባንክ፦ {bank_name} (`{account}`)\n"
-            f"👥 ብዛት፦ {invites} ሰዎችን ስላስገባ/ች\n\n"
-            f"🔥 ቀጣዩ ተሸላሚ አንተ/ቺ ነህ/ሽ! የግል ሊንክህን ለመውሰድ ቦቱን ንካና /invite በል።\n"
+            f"👥 ብዛት፦ {invites} ሰዎችን {because_verb}\n\n"
+            f"🔥 ቀጣዩ ተሸላሚ እርስዎ ይሁኑ! የግል ሊንክዎን ለመውሰድ ቦቱን ነክተው /invite ይበሉ።\n"
             f"🏛 {BRAND_NAME_AM}"
         ),
     ]
@@ -336,7 +354,6 @@ def get_user_lang_code(user_id, fallback="am"):
     return code if code in SUPPORTED_LANGUAGES else fallback
 
 def get_user_lang_info(user_id):
-    """የተጠቃሚውን የተመዘገበ ቋንቋ እና በራሱ መርጦት እንደሆነ ('explicit' ወይም 'auto') ይመልሳል።"""
     data = load_community_data()
     u = data.get("users", {}).get(str(user_id), {})
     code = u.get("lang")
@@ -434,6 +451,7 @@ async def language_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.message.reply_text(
                 confirm_text + "\n\n" + build_start_menu_text(lang=lang_code, is_owner=(target_id == OWNER_ID)),
                 reply_markup=work_keyboard(lang=lang_code),
+                parse_mode="Markdown",
             )
         else:
             await query.message.reply_text(confirm_text)
@@ -445,10 +463,7 @@ async def build_invite_text(user, context):
     record = ensure_user_record(data, user)
     lang = record.get("lang") or "am"
     save_community_data(data)
-    bot_username = context.bot.username
-    if not bot_username:
-        bot_info = await context.bot.get_me()
-        bot_username = bot_info.username
+    bot_username = context.bot.username or (await context.bot.get_me()).username
     invite_link = f"https://t.me/{bot_username}?start=ref_{user.id}"
     refs = record["referrals"]
     remaining = max(0, TARGET_INVITES - refs)
@@ -465,6 +480,7 @@ async def build_invite_text(user, context):
             f"💵 ጠቅላላ ቀሪ ሂሳብህ፦ {balance:,} ብር\n\n"
             f"🔥 የሽልማት መመሪያ፦\n"
             f"ለእያንዳንዱ ለምታመጣው ሰው {BIRR_PER_INVITE} ብር ታገኛለህ! ({TARGET_INVITES} ሰው ሲሞላ {TARGET_REWARD_BIRR:,} ብር በባንክ ወይም በቴሌብር ወዲያውኑ ይላክልሃል)።\n"
+            f"📢 ግሩፓችን፦ {GROUP_LINK}\n"
             "💡 ይህን ሊንክ ለጓደኞችህ በማጋራት ዛሬውኑ ተሸላሚ ሁን!"
         ),
         "en": (
@@ -476,6 +492,7 @@ async def build_invite_text(user, context):
             f"💵 Your Current Balance: {balance:,} ETB\n\n"
             f"🔥 Rewards Guide:\n"
             f"Earn {BIRR_PER_INVITE} ETB for every friend you invite! Reach {TARGET_INVITES} invites to receive {TARGET_REWARD_BIRR:,} ETB directly.\n"
+            f"📢 Our Group: {GROUP_LINK}\n"
             "💡 Share your personal link with friends today!"
         ),
         "om": (
@@ -487,6 +504,7 @@ async def build_invite_text(user, context):
             f"💵 Baalaansii Waliigalaa Kee: {balance:,} ETB\n\n"
             f"🔥 Qajeelfama Badhaasaa:\n"
             f"Nama fiddan tokkoon tokkoon isaaniif {BIRR_PER_INVITE} ETB argattu! (Namoota {TARGET_INVITES} tti {TARGET_REWARD_BIRR:,} ETB).\n"
+            f"📢 Garee Keenya: {GROUP_LINK}\n"
             "💡 Liinkii kana hiriyoota keessaniif qoodaa!"
         ),
     }
@@ -644,6 +662,8 @@ You are an official AI Manager for the {BRAND_NAME_EN} ({BRAND_NAME_AM}), a char
 - If anyone asks who you are, state that you are the official assistant for the {BRAND_NAME_EN}.
 - Explain clearly: {BRAND_NAME_EN} supports community members by giving direct financial support of {TARGET_REWARD_BIRR:,} ETB for every {TARGET_INVITES} friends invited ({BIRR_PER_INVITE} ETB per invite), plus a daily bonus of {DAILY_BONUS_BIRR} ETB.
 - Payouts are sent via Ethiopian banks (CBE, Awash, Dashen) or Telebirr once members reach {TARGET_INVITES} invites.
+- Official Group: {GROUP_LINK}
+- Official Channel: {CHANNEL_LINK}
 - Help users with inviting friends, claiming daily bonuses, Tello guidance, registration, and general motivation.
 {lang_rule}
 - Use a warm, trustworthy, professional, and inspiring tone.
@@ -674,7 +694,7 @@ def get_work_answer(user_text):
             f"🏛 ስለ {BRAND_NAME_AM} እርዳታ እና ሽልማት፦\n\n"
             f"👥 {TARGET_INVITES} ሰዎችን ወደ ግሩፓችን በመጋበዝ **{TARGET_REWARD_BIRR:,} ብር** (በ1 ሰው {BIRR_PER_INVITE} ብር) ቀጥተኛ የገንዘብ ድጋፍ ያገኛሉ!\n"
             f"🎁 በተጨማሪም በየቀኑ {DAILY_BONUS_BIRR} ብር ዕለታዊ ቦነስ አለ።\n"
-            "🏦 ክፍያዎች {TARGET_INVITES} ሰው ሲሞላ በንግድ ባንክ (CBE)፣ በአዋሽ፣ በዳሸን ወይም በቴሌብር ወዲያውኑ ይላካሉ።\n"
+            f"🏦 ክፍያዎች {TARGET_INVITES} ሰው ሲሞላ በንግድ ባንክ (CBE)፣ በአዋሽ፣ በዳሸን ወይም በቴሌብር ወዲያውኑ ይላካሉ።\n"
             f"💬 ለተጨማሪ መረጃ {CONTACT_USERNAME} ያግኙ።"
         )
     if any(w in text for w in ("አውርድ", "መመዝገብ", "ምዝገባ", "ሊንክ")):
@@ -884,7 +904,7 @@ async def create_daily_ad():
     instruction = f"""
 Create one fresh, engaging Amharic {BRAND_NAME_AM} Telegram advertisement about
 direct financial support, inviting {TARGET_INVITES} friends for {TARGET_REWARD_BIRR:,} ETB reward,
-and community participation. Include {CHANNEL_LINK} and {CONTACT_USERNAME}. Return only the advertisement.
+and community participation. Include {GROUP_LINK}, {CHANNEL_LINK}, and {CONTACT_USERNAME}. Return only the advertisement.
 """
     try:
         today = datetime.now(ETHIOPIA_TZ).strftime("%Y-%m-%d")
@@ -897,10 +917,12 @@ and community participation. Include {CHANNEL_LINK} and {CONTACT_USERNAME}. Retu
         ))
         ad = result.text.strip() if result.text else None
         if ad:
+            if GROUP_LINK not in ad:
+                ad += f"\n\n👥 ግሩፓችን: {GROUP_LINK}"
             if CHANNEL_LINK not in ad:
-                ad += f"\n\n📢 {BRAND_NAME_AM} Channel: {CHANNEL_LINK}"
+                ad += f"\n📢 ቻናላችን: {CHANNEL_LINK}"
             if CONTACT_USERNAME not in ad:
-                ad += f"\n📩 Contact: {CONTACT_USERNAME}"
+                ad += f"\n📩 ማኔጅመንት: {CONTACT_USERNAME}"
         return ad
     except Exception as exc:
         print("Daily ad creation error:", exc)
@@ -932,7 +954,7 @@ async def post_init(application):
     application.job_queue.run_repeating(
         fake_payout_job,
         interval=FAKE_PAYOUT_INTERVAL_MINUTES * 60,
-        first=60,  # ቦቱ እንደተነሳ ከ1 ደቂቃ በኋላ የመጀመሪያውን ይልካል
+        first=60,
         name="fake_payout_announcements"
     )
     print(f"Scheduled daily ad and fake payout announcements (every {FAKE_PAYOUT_INTERVAL_MINUTES} min).")
@@ -1154,7 +1176,7 @@ async def get_welcome_voice(name, gender="neutral", lang="am"):
             style_instruction=DEFAULT_TTS_STYLE,
         )
     except Exception as exc:
-        print(f"Welcome TTS error:", exc)
+        print("Welcome TTS error:", exc)
         return None
 
 def build_welcome_text(name, gender, lang="am"):
@@ -1167,11 +1189,29 @@ def build_welcome_text(name, gender, lang="am"):
             "2️⃣ Join the Channel.\n"
             "3️⃣ Tap ✅ I've Joined."
         )
+    if gender == "male":
+        return (
+            f"👋 ሰላም {name}! እንኳን ወደ {BRAND_NAME_AM} በደህና መጣህ!\n"
+            f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ\n\n"
+            f"🎁 {TARGET_INVITES} ጓደኞችህን ወደ ግሩፓችን በመጋበዝ የ**{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ሁን!\n\n"
+            "1️⃣ JOIN OFFICIAL CHANNEL ተጫን።\n"
+            "2️⃣ Channel ተቀላቀል።\n"
+            "3️⃣ ✅ I've Joined ተጫን።"
+        )
+    if gender == "female":
+        return (
+            f"👋 ሰላም {name}! እንኳን ወደ {BRAND_NAME_AM} በደህና መጣሽ!\n"
+            f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ\n\n"
+            f"🎁 {TARGET_INVITES} ጓደኞችሽን ወደ ግሩፓችን በመጋበዝ የ**{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ሁኚ!\n\n"
+            "1️⃣ JOIN OFFICIAL CHANNEL ተጫኚ።\n"
+            "2️⃣ Channel ተቀላቀዪ።\n"
+            "3️⃣ ✅ I've Joined ተጫኚ።"
+        )
     return (
         f"👋 ሰላም {name}! እንኳን ወደ {BRAND_NAME_AM} በደህና መጡ!\n"
         f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ\n\n"
         f"🎁 {TARGET_INVITES} ጓደኞችዎን ወደ ግሩፓችን በመጋበዝ የ**{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ይሁኑ!\n\n"
-        "1️⃣ JOIN CHANNEL ይጫኑ።\n"
+        "1️⃣ JOIN OFFICIAL CHANNEL ይጫኑ።\n"
         "2️⃣ Channel ይቀላቀሉ።\n"
         "3️⃣ ✅ I've Joined ይጫኑ።"
     )
@@ -1207,7 +1247,7 @@ async def welcome(update, context):
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("📢 JOIN OFFICIAL CHANNEL", url=CHANNEL_LINK)],
             [InlineKeyboardButton("✅ I've Joined", callback_data=f"verify:{user.id}")],
-            [InlineKeyboardButton(private_btn_label, url=f"https://t.me/{bot_username}?start=psy_start")],
+            [InlineKeyboardButton(private_btn_label, url=CONTACT_LINK)],
             *language_buttons(user.id),
         ])
 
@@ -1349,7 +1389,16 @@ async def error_handler(update, context):
 def main():
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN is missing")
-    app = Application.builder().token(TOKEN).post_init(post_init).build()
+    app = (
+        Application.builder()
+        .token(TOKEN)
+        .post_init(post_init)
+        .connect_timeout(30)
+        .read_timeout(60)
+        .write_timeout(60)
+        .pool_timeout(30)
+        .build()
+    )
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("id", get_ids))
@@ -1381,3 +1430,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
