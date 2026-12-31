@@ -44,7 +44,7 @@ CONTACT_USERNAME = "@Elonmuskk_6"        # <--- በአዲሱ ማኔጅመንት 
 CONTACT_LINK = "https://t.me/Elonmuskk_6" # <--- በአዲሱ ማኔጅመንት ሊንክ ቀይረው
 
 BASE_DIR = Path(__file__).resolve().parent
-VIDEO = BASE_DIR / "lv_0_20261229090320.mp4"
+VIDEO = BASE_DIR / "አስገባ"
 BG_MUSIC = BASE_DIR / "bg_music.mp3"
 COMMUNITY_DATA_FILE = BASE_DIR / "community_data.json"
 
