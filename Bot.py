@@ -1,7 +1,6 @@
 import os
 import io
 import json
-import random
 import asyncio
 import tempfile
 import subprocess
@@ -81,13 +80,13 @@ USER_PROFILE_CACHE = {}
 ETHIOPIA_TZ = ZoneInfo("Africa/Addis_Ababa")
 
 # የሽልማት ዋጋዎች (ETB / ብር)
-TARGET_INVITES = 50           # 10,000 ብር ለማግኘት የሚያስፈልግ ሰው
+TARGET_INVITES = 100          # ግቡ 100 ሰው እንዲሆን
 TARGET_REWARD_BIRR = 10000    # ጠቅላላ ሽልማት (10,000 ብር)
-BIRR_PER_INVITE = 200         # በ1 ሰው = 200 ብር (50 * 200 = 10,000 ብር)
+BIRR_PER_INVITE = 100         # በ1 ሰው = 100 ብር (100 * 100 = 10,000 ብር)
 DAILY_BONUS_BIRR = 50         # ዕለታዊ ቦነስ = 50 ብር
 
-# አውቶማቲክ የክፍያ ማስታወቂያ (በየስንት ደቂቃው ይላክ?)
-FAKE_PAYOUT_INTERVAL_MINUTES = 30
+# በየስንት ሰዓቱ የእውነተኛ አባላት የግብዣ ሁኔታ ግሩፑ ላይ ይላክ?
+PROGRESS_INTERVAL_HOURS = 6
 
 # ከ1 በላይ Gemini API Key በኮማ (,) ለይቶ መቀበል ይችላል
 GEMINI_API_KEYS = [k.strip() for k in (GEMINI_API_KEY or "").split(",") if k.strip()]
@@ -101,7 +100,7 @@ TTS_CLIENT = TTS_CLIENTS[0] if TTS_CLIENTS else None
 # ========================= COMMON HELPERS =========================
 def calc_birr(referrals, bonus_birr=0):
     """የግብዣዎችን ብዛት እና ዕለታዊ ቦነስ ወደ ብር (ETB) ይቀይራል።"""
-    return (referrals * BIRR_PER_INVITE) + bonus_birr
+    return (int(referrals) * BIRR_PER_INVITE) + int(bonus_birr)
 
 def has_geez_script(text):
     return any("\u1200" <= ch <= "\u139f" or "\u2d80" <= ch <= "\u2ddf" for ch in (text or ""))
@@ -156,42 +155,42 @@ def work_keyboard(lang="am"):
         "am": (
             "📲 Tello አፕን ክፈት / ተመዝገብ",
             "💬 ከማኔጅመንት ጋር ተገናኝ",
-            "🎁 የእኔ መጋበዣ ሊንክ (10,000 ብር)",
+            f"🎁 የእኔ መጋበዣ ሊንክ ({TARGET_REWARD_BIRR:,} ብር)",
             f"💵 ዕለታዊ ቦነስ ({DAILY_BONUS_BIRR} ብር)",
             "🏆 ከፍተኛ ተሸላሚዎች (Leaderboard)",
         ),
         "en": (
             "📲 Open / Register on Tello",
             "💬 Contact Management",
-            "🎁 My Referral Link (10,000 ETB)",
+            f"🎁 My Referral Link ({TARGET_REWARD_BIRR:,} ETB)",
             f"💵 Daily Bonus ({DAILY_BONUS_BIRR} ETB)",
             "🏆 Top Earners (Leaderboard)",
         ),
         "om": (
             "📲 Appii Tello Bani / Galmaa'i",
             "💬 Maaneejimantii Quunnami",
-            "🎁 Liinkii Affeerraa Koo (10,000 ETB)",
+            f"🎁 Liinkii Affeerraa Koo ({TARGET_REWARD_BIRR:,} ETB)",
             f"💵 Badhaasa Guyyaa ({DAILY_BONUS_BIRR} ETB)",
             "🏆 Badhaafamtoota Olaanoo (Leaderboard)",
         ),
         "ar": (
             "📲 افتح / سجّل في تطبيق Tello",
             "💬 تواصل مع الإدارة",
-            "🎁 رابط الدعوة الخاص بي (10,000 بر)",
+            f"🎁 رابط الدعوة الخاص بي ({TARGET_REWARD_BIRR:,} بر)",
             f"💵 المكافأة اليومية ({DAILY_BONUS_BIRR} بر)",
             "🏆 قائمة المتصدرين (Leaderboard)",
         ),
         "fr": (
             "📲 Ouvrir / S'inscrire sur Tello",
             "💬 Contacter la Direction",
-            "🎁 Mon Lien de Parrainage (10,000 ETB)",
+            f"🎁 Mon Lien de Parrainage ({TARGET_REWARD_BIRR:,} ETB)",
             f"💵 Bonus Quotidien ({DAILY_BONUS_BIRR} ETB)",
             "🏆 Meilleurs Gagnants (Leaderboard)",
         ),
         "es": (
             "📲 Abrir / Registrarse en Tello",
             "💬 Contactar con Administración",
-            "🎁 Mi Enlace de Invitación (10,000 ETB)",
+            f"🎁 Mi Enlace de Invitación ({TARGET_REWARD_BIRR:,} ETB)",
             f"💵 Bono Diario ({DAILY_BONUS_BIRR} ETB)",
             "🏆 Mejores Ganadores (Leaderboard)",
         ),
@@ -224,96 +223,41 @@ async def get_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Chat ID: {update.effective_chat.id}"
         )
 
-# ========================= FAKE PAYOUT ANNOUNCEMENTS (ጾታ የሚለይ) =========================
-ETHIOPIAN_MALE_NAMES = [
-    "ዳዊት", "አቤል", "ዮናስ", "በረከት", "ናሆም", "ሳሙኤል", "ብሩክ", "ኤርሚያስ",
-    "ሚካኤል", "ዳንኤል", "ከበደ", "ሙሐመድ", "ሀሰን", "ገመቹ", "ቶሎሳ", "ታደሰ",
-    "ተስፋዬ", "ጀማል", "አብርሃም", "ፍሬው", "ጌታቸው", "ኃይሉ", "ግርማ", "ያሬድ",
-    "ናትናኤል", "ሄኖክ", "ሰለሞን", "ቢኒያም", "አብዱራህማን", "ዑመር"
-]
-
-ETHIOPIAN_FEMALE_NAMES = [
-    "ሳራ", "ሜሮን", "ትዕግስት", "ሄለን", "ቤተልሔም", "ቃልኪዳን", "ራሄል", "ሰላማዊት",
-    "ማህሌት", "ሊዲያ", "ፈቲያ", "አሚና", "ዘይነብ", "ጫልቱ", "ብርቱካን", "መቅደስ",
-    "ሰሚራ", "ከዲጃ", "ጽጌሬዳ", "ህይወት", "ሩት", "ኤደን", "ሀና", "ቤዛዊት",
-    "ነጻነት", "መሰረት", "ፋጡማ", "ሀሊማ", "ቦንቱ", "ምህረት"
-]
-
-ETHIOPIAN_LAST_NAMES = [
-    "ከበደ", "ተስፋዬ", "አለሙ", "በቀለ", "ታደሰ", "ጌታቸው", "ኃይሉ", "ግርማ",
-    "መኮንን", "አበበ", "ደሳለኝ", "ወርቁ", "ሽፈራው", "ይመር", "ሁሴን", "አህመድ",
-    "መሀመድ", "ኢብራሂም", "ኡመር", "ቶላ", "ለማ", "ነጋሽ", "አስፋው", "ካሳ"
-]
-
-def build_fake_payout_message():
-    gender = random.choice(["male", "female"])
-    if gender == "male":
-        first = random.choice(ETHIOPIAN_MALE_NAMES)
-        invited_label = "ያስገባው ሰው"
-        congrats = "እንኳን ደስ አለህ"
-        because_verb = "ስላስገባ"
-    else:
-        first = random.choice(ETHIOPIAN_FEMALE_NAMES)
-        invited_label = "ያስገባችው ሰው"
-        congrats = "እንኳን ደስ አለሽ"
-        because_verb = "ስላስገባች"
-
-    last = random.choice(ETHIOPIAN_LAST_NAMES)
-    full_name = f"{first} {last}"
-    invites = random.choice([50, 50, 50, 51, 52, 55, 60])
-    amount = invites * BIRR_PER_INVITE
-
-    bank_choice = random.choice(["cbe", "telebirr", "telebirr", "dashen", "awash"])
-    if bank_choice == "cbe":
-        account = f"1000****{random.randint(1000, 9999)}"
-        bank_name = "የኢትዮጵያ ንግድ ባንክ (CBE)"
-    elif bank_choice == "telebirr":
-        prefix = random.choice(["0911", "0912", "0913", "0920", "0921", "0922", "0930", "0941", "0965", "0975"])
-        account = f"{prefix}****{random.randint(10, 99)}"
-        bank_name = "ቴሌብር (Telebirr)"
-    elif bank_choice == "dashen":
-        account = f"5012****{random.randint(1000, 9999)}"
-        bank_name = "ዳሸን ባንክ"
-    else:
-        account = f"0132****{random.randint(1000, 9999)}"
-        bank_name = "አዋሽ ባንክ"
-
-    templates = [
-        (
-            f"✅ **አዲስ የድጋፍ ክፍያ ተፈጽሟል!**\n\n"
-            f"👤 **ተሸላሚ፦** {full_name}\n"
-            f"👥 **{invited_label}፦** {invites} አባላት\n"
-            f"💰 **የተላከው ብር፦** {amount:,} ብር\n"
-            f"🏦 **የክፍያ መንገድ፦** {bank_name}\n"
-            f"🔢 **አካውንት፦** `{account}`\n\n"
-            f"🎉 {congrats}! እርስዎም {TARGET_INVITES} ሰው ወደ ግሩፑ በማስገባት የ**{TARGET_REWARD_BIRR:,} ብር** ድጋፍ ተጠቃሚ ይሁኑ!\n"
-            f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ"
-        ),
-        (
-            f"💸 **{amount:,} ብር በተሳካ ሁኔታ ተልኳል!**\n\n"
-            f"👤 ስም፦ **{full_name}**\n"
-            f"🏦 ባንክ፦ {bank_name} (`{account}`)\n"
-            f"👥 ብዛት፦ {invites} ሰዎችን {because_verb}\n\n"
-            f"🔥 ቀጣዩ ተሸላሚ እርስዎ ይሁኑ! የግል ሊንክዎን ለመውሰድ @{BOT_USERNAME} ን ነክተው /invite ይበሉ።\n"
-            f"🏛 {BRAND_NAME_AM}"
-        ),
+# ========================= REAL REFERRAL PROGRESS UPDATES =========================
+def build_real_progress_message():
+    data = load_community_data()
+    active_users = [
+        u for u in data.get("users", {}).values()
+        if int(u.get("referrals", 0)) > 0
     ]
-    return random.choice(templates)
+    if not active_users:
+        return None
 
-async def fake_payout_job(context: ContextTypes.DEFAULT_TYPE):
+    active_users.sort(key=lambda u: int(u.get("referrals", 0)), reverse=True)
+    lines = [f"📊 የአባላት የግብዣ ሁኔታ (ግብ፦ {TARGET_INVITES} ሰው)\n"]
+    for u in active_users[:5]:
+        refs = int(u.get("referrals", 0))
+        rem = max(0, TARGET_INVITES - refs)
+        status = "✅ ግቡ ተሞልቷል!" if rem == 0 else f"{rem} ሰው ይቀራል"
+        lines.append(f"👤 {u['name']} — {refs}/{TARGET_INVITES} ግብዣ ({status})")
+    lines.append(f"\n🔗 የግል መጋበዣ ሊንክ ለመውሰድ @{BOT_USERNAME} ን ከፍተው /invite ይበሉ።")
+    return "\n".join(lines)
+
+async def real_progress_job(context: ContextTypes.DEFAULT_TYPE):
     if not GROUP_ID:
         return
+    msg = build_real_progress_message()
+    if not msg:
+        return
     try:
-        msg = build_fake_payout_message()
         await context.bot.send_message(
             chat_id=GROUP_ID,
             text=msg,
-            parse_mode="Markdown",
             disable_web_page_preview=True,
         )
-        print("Automated payout announcement sent to group.")
+        print("Real progress update sent to group.")
     except Exception as exc:
-        print("Fake payout job error:", exc)
+        print("Real progress job error:", exc)
 
 # ========================= REFERRAL, CHECK-IN, LANGUAGE & LEADERBOARD =========================
 def load_community_data():
@@ -349,6 +293,8 @@ def ensure_user_record(data, user):
         data["users"][uid]["name"] = name
         data["users"][uid].setdefault("lang", None)
         data["users"][uid].setdefault("lang_source", None)
+        data["users"][uid].setdefault("points", 0)
+        data["users"][uid].setdefault("referrals", 0)
     return data["users"][uid]
 
 def get_user_lang_code(user_id, fallback="am"):
@@ -369,46 +315,46 @@ def build_start_menu_text(lang="am", is_owner=False):
     if is_owner:
         return (
             f"🏛 እንኳን ወደ {BRAND_NAME_AM} ማኔጅመንት ቦት በደህና መጣህ!\n\n"
-            f"ስለ {TARGET_REWARD_BIRR:,} ብር እርዳታና ሽልማት፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ሌላ ጥያቄ ጠይቀኝ።\n"
+            f"ስለ {TARGET_REWARD_BIRR:,} ብር ድጋፍ (ግብ፦ {TARGET_INVITES} ሰው)፣ ጓደኞችን ስለመጋበዝ፣ Tello ወይም ሌላ ጥያቄ ጠይቀኝ።\n"
             "🌍 ቋንቋ ለመቀየር /lang በለኝ።\n\n"
-            "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «መልእክት አስተላልፍ» / «መልእክት ላክ» ብለህ ጻፍ/ተናገር።\n"
-            "🎙️ ጽሑፍን በድምፅ ወደ Group ለመላክ /voice በለኝ።\n"
-            "📌 መጨረሻ የተላከን መልእክት ፒን ለማድረግ «ፒን ላይ አስቀምጥ» በለኝ።"
+            "📝 ለGroup ማስታወቂያ /post በለኝ ወይም «ለግሩፑ ... ብለህ ላክ» ብለህ በጽሑፍ/በድምፅ እዘዘኝ።\n"
+            "🎙️ ጽሑፍን በድምፅ ወደ Group ለመላክ /voice በለኝ (ወይም ትእዛዝህ ላይ «በድምፅ» በል)።\n"
+            "📌 መጨረሻ የተላከን መልእክት ፒን ለማድረግ «ፒን አድርገው» ወይም «ስቀለው» በለኝ።"
         )
     menus = {
         "am": (
             f"🏛 እንኳን ወደ {BRAND_NAME_AM} ይፋዊ የእርዳታና ሽልማት ቦት በደህና መጣህ!\n\n"
-            f"🎁 {TARGET_INVITES} ሰዎችን ወደ ማህበረሰባችን በመጋበዝ **{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ያግኙ!\n"
+            f"🎁 {TARGET_INVITES} ሰዎችን ወደ ማህበረሰባችን በመጋበዝ {TARGET_REWARD_BIRR:,} ብር ቀጥተኛ የገንዘብ ድጋፍ ያግኙ!\n"
             "ስለ ሽልማቶች፣ ጓደኞችን ስለመጋበዝ፣ Tello፣ ምዝገባ ወይም ክፍያ ማንኛውንም ጥያቄ ጠይቀኝ።\n"
             "🌍 ቋንቋ ለመቀየር /lang በለኝ።"
         ),
         "en": (
             f"🏛 Welcome to the Official {BRAND_NAME_EN} Support & Rewards Bot!\n\n"
-            f"🎁 Invite {TARGET_INVITES} friends to our community and receive **{TARGET_REWARD_BIRR:,} ETB** in direct financial support!\n"
+            f"🎁 Invite {TARGET_INVITES} friends to our community and qualify for {TARGET_REWARD_BIRR:,} ETB in direct financial support!\n"
             "Ask me anything about rewards, inviting friends, Tello tasks, registration, or payouts.\n"
             "🌍 Use /lang anytime to switch your preferred language."
         ),
         "om": (
             f"🏛 Baga gara Bootii Deeggarsaa fi Badhaasaa {BRAND_NAME_EN} nagaan dhuftan!\n\n"
-            f"🎁 Hiriyoota {TARGET_INVITES} affeeruun deeggarsa maallaqaa **{TARGET_REWARD_BIRR:,} ETB** argadhaa!\n"
+            f"🎁 Hiriyoota {TARGET_INVITES} affeeruun deeggarsa maallaqaa {TARGET_REWARD_BIRR:,} ETB argachuuf gaafadhaa!\n"
             "Waa'ee badhaasaa, hiriyoota affeeruu, hojii Tello, galmee ykn kaffaltii na gaafadhaa.\n"
             "🌍 Yeroo barbaaddanitti afaan jijjiiruuf /lang jedhaa."
         ),
         "ar": (
             f"🏛 مرحباً بك في بوت الدعم والمكافآت الرسمي لـ {BRAND_NAME_EN}!\n\n"
-            f"🎁 ادعُ {TARGET_INVITES} صديقاً إلى مجتمعنا واحصل على دعم مالي بقيمة **{TARGET_REWARD_BIRR:,} بر**!\n"
+            f"🎁 ادعُ {TARGET_INVITES} صديقاً إلى مجتمعنا للتأهل لدعم مالي بقيمة {TARGET_REWARD_BIRR:,} بر!\n"
             "اسألني أي شيء عن المكافآت، دعوة الأصدقاء، مهام Tello، التسجيل، أو السحب.\n"
             "🌍 استخدم /lang في أي وقت لتغيير لغتك المفضلة."
         ),
         "fr": (
             f"🏛 Bienvenue sur le Bot Officiel de {BRAND_NAME_EN} !\n\n"
-            f"🎁 Invitez {TARGET_INVITES} amis et recevez **{TARGET_REWARD_BIRR:,} ETB** de soutien financier !\n"
+            f"🎁 Invitez {TARGET_INVITES} amis pour être éligible à {TARGET_REWARD_BIRR:,} ETB de soutien financier !\n"
             "Posez-moi toutes vos questions sur les récompenses, le parrainage, Tello ou les paiements.\n"
             "🌍 Utilisez /lang à tout moment pour changer votre langue."
         ),
         "es": (
             f"🏛 ¡Bienvenido al Bot Oficial de {BRAND_NAME_EN}!\n\n"
-            f"🎁 ¡Invita a {TARGET_INVITES} amigos y recibe **{TARGET_REWARD_BIRR:,} ETB** en apoyo financiero!\n"
+            f"🎁 ¡Invita a {TARGET_INVITES} amigos para optar a {TARGET_REWARD_BIRR:,} ETB en apoyo financiero!\n"
             "Pregúntame cualquier cosa sobre recompensas, invitar amigos, Tello o pagos.\n"
             "🌍 Usa /lang en cualquier momento para cambiar tu idioma."
         ),
@@ -455,7 +401,6 @@ async def language_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.message.reply_text(
                 confirm_text + "\n\n" + build_start_menu_text(lang=lang_code, is_owner=(target_id == OWNER_ID)),
                 reply_markup=work_keyboard(lang=lang_code),
-                parse_mode="Markdown",
             )
         else:
             await query.message.reply_text(confirm_text)
@@ -468,7 +413,7 @@ async def build_invite_text(user, context):
     lang = record.get("lang") or "am"
     save_community_data(data)
     invite_link = f"https://t.me/{BOT_USERNAME}?start=ref_{user.id}"
-    refs = record["referrals"]
+    refs = int(record.get("referrals", 0))
     remaining = max(0, TARGET_INVITES - refs)
     balance = calc_birr(refs, record.get("points", 0))
     name = record["name"]
@@ -479,22 +424,22 @@ async def build_invite_text(user, context):
             f"🔗 የ{name} የግል መጋበዣ ሊንክ፦\n"
             f"{invite_link}\n\n"
             f"👥 እስካሁን ያስገባሃቸው ሰዎች፦ {refs} / {TARGET_INVITES} ሰው\n"
-            f"⏳ {TARGET_REWARD_BIRR:,} ብር ለማግኘት የቀረህ፦ {remaining} ሰው\n"
+            f"⏳ {TARGET_REWARD_BIRR:,} ብር ግብ ላይ ለመድረስ የቀረህ፦ {remaining} ሰው\n"
             f"💵 ጠቅላላ ቀሪ ሂሳብህ፦ {balance:,} ብር\n\n"
             f"🔥 የሽልማት መመሪያ፦\n"
-            f"ለእያንዳንዱ ለምታመጣው ሰው {BIRR_PER_INVITE} ብር ታገኛለህ! ({TARGET_INVITES} ሰው ሲሞላ {TARGET_REWARD_BIRR:,} ብር በባንክ ወይም በቴሌብር ወዲያውኑ ይላክልሃል)።\n"
+            f"ለእያንዳንዱ ለምታመጣው ሰው {BIRR_PER_INVITE} ብር ይመዘገብልሃል! ({TARGET_INVITES} ሰው ሲሞላ {CONTACT_USERNAME} አግኝ)።\n"
             f"📢 ግሩፓችን፦ {GROUP_LINK}\n"
-            "💡 ይህን ሊንክ ለጓደኞችህ በማጋራት ዛሬውኑ ተሸላሚ ሁን!"
+            "💡 ይህን ሊንክ ለጓደኞችህ በማጋራት ግብህን አሟላ!"
         ),
         "en": (
             f"🏛 {BRAND_NAME_EN} — Support & Rewards Hub\n\n"
             f"🔗 {name}'s Personal Referral Link:\n"
             f"{invite_link}\n\n"
             f"👥 Invited Members: {refs} / {TARGET_INVITES}\n"
-            f"⏳ Remaining to reach {TARGET_REWARD_BIRR:,} ETB: {remaining} invites\n"
+            f"⏳ Remaining to reach {TARGET_INVITES} invites ({TARGET_REWARD_BIRR:,} ETB): {remaining}\n"
             f"💵 Your Current Balance: {balance:,} ETB\n\n"
             f"🔥 Rewards Guide:\n"
-            f"Earn {BIRR_PER_INVITE} ETB for every friend you invite! Reach {TARGET_INVITES} invites to receive {TARGET_REWARD_BIRR:,} ETB directly.\n"
+            f"Earn {BIRR_PER_INVITE} ETB credit for each friend you invite! Contact {CONTACT_USERNAME} when you reach {TARGET_INVITES} invites.\n"
             f"📢 Our Group: {GROUP_LINK}\n"
             "💡 Share your personal link with friends today!"
         ),
@@ -503,12 +448,45 @@ async def build_invite_text(user, context):
             f"🔗 Liinkii Affeerraa Dhuunfaa {name}:\n"
             f"{invite_link}\n\n"
             f"👥 Namoota Affeeraman: {refs} / {TARGET_INVITES}\n"
-            f"⏳ {TARGET_REWARD_BIRR:,} ETB argachuuf kan hafe: nama {remaining}\n"
+            f"⏳ {TARGET_REWARD_BIRR:,} ETB ga'uuf kan hafe: nama {remaining}\n"
             f"💵 Baalaansii Waliigalaa Kee: {balance:,} ETB\n\n"
             f"🔥 Qajeelfama Badhaasaa:\n"
-            f"Nama fiddan tokkoon tokkoon isaaniif {BIRR_PER_INVITE} ETB argattu! (Namoota {TARGET_INVITES} tti {TARGET_REWARD_BIRR:,} ETB).\n"
+            f"Nama fiddan tokkoon tokkoon isaaniif {BIRR_PER_INVITE} ETB galmaa'a! ({TARGET_INVITES} yoo guutamu {CONTACT_USERNAME} quunnamaa).\n"
             f"📢 Garee Keenya: {GROUP_LINK}\n"
             "💡 Liinkii kana hiriyoota keessaniif qoodaa!"
+        ),
+        "ar": (
+            f"🏛 {BRAND_NAME_EN} — مركز الدعم والمكافآت\n\n"
+            f"🔗 رابط الدعوة الخاص بـ {name}:\n"
+            f"{invite_link}\n\n"
+            f"👥 الأعضاء المدعوون: {refs} / {TARGET_INVITES}\n"
+            f"⏳ المتبقي للوصول إلى {TARGET_INVITES} دعوة ({TARGET_REWARD_BIRR:,} بر): {remaining}\n"
+            f"💵 رصيدك الحالي: {balance:,} بر\n\n"
+            f"🔥 دليل المكافآت:\n"
+            f"يُسجل لك {BIRR_PER_INVITE} بر لكل صديق تدعوه! عند الوصول إلى {TARGET_INVITES} دعوة تواصل مع {CONTACT_USERNAME}.\n"
+            f"📢 مجموعتنا: {GROUP_LINK}"
+        ),
+        "fr": (
+            f"🏛 {BRAND_NAME_EN} — Centre de Soutien et Récompenses\n\n"
+            f"🔗 Lien de parrainage de {name} :\n"
+            f"{invite_link}\n\n"
+            f"👥 Membres invités : {refs} / {TARGET_INVITES}\n"
+            f"⏳ Restant pour atteindre {TARGET_INVITES} invités ({TARGET_REWARD_BIRR:,} ETB) : {remaining}\n"
+            f"💵 Solde actuel : {balance:,} ETB\n\n"
+            f"🔥 Guide :\n"
+            f"{BIRR_PER_INVITE} ETB crédités par ami invité ! Contactez {CONTACT_USERNAME} une fois {TARGET_INVITES} invités atteints.\n"
+            f"📢 Groupe : {GROUP_LINK}"
+        ),
+        "es": (
+            f"🏛 {BRAND_NAME_EN} — Centro de Apoyo y Recompensas\n\n"
+            f"🔗 Enlace de invitación de {name}:\n"
+            f"{invite_link}\n\n"
+            f"👥 Miembros invitados: {refs} / {TARGET_INVITES}\n"
+            f"⏳ Faltan para llegar a {TARGET_INVITES} invitados ({TARGET_REWARD_BIRR:,} ETB): {remaining}\n"
+            f"💵 Saldo actual: {balance:,} ETB\n\n"
+            f"🔥 Guía:\n"
+            f"¡{BIRR_PER_INVITE} ETB por cada amigo que invites! Contacta a {CONTACT_USERNAME} al completar {TARGET_INVITES} invitados.\n"
+            f"📢 Grupo: {GROUP_LINK}"
         ),
     }
     return templates.get(lang, templates["am"])
@@ -538,11 +516,26 @@ def perform_checkin(user):
                 f"💵 Baalaansii Waliigalaa: {balance:,} ETB\n"
                 f"Boru deebi'iitii +{DAILY_BONUS_BIRR} ETB biraa fudhadhu!"
             ),
+            "ar": (
+                f"✅ {name}، لقد حصلت بالفعل على مكافأة اليوم!\n"
+                f"💵 رصيدك الحالي: {balance:,} بر\n"
+                f"عد غداً للحصول على +{DAILY_BONUS_BIRR} بر إضافية!"
+            ),
+            "fr": (
+                f"✅ {name}, vous avez déjà réclamé votre bonus quotidien aujourd'hui !\n"
+                f"💵 Solde actuel : {balance:,} ETB\n"
+                f"Revenez demain pour +{DAILY_BONUS_BIRR} ETB !"
+            ),
+            "es": (
+                f"✅ {name}, ¡ya reclamaste tu bono diario de hoy!\n"
+                f"💵 Saldo actual: {balance:,} ETB\n"
+                f"¡Vuelve mañana para +{DAILY_BONUS_BIRR} ETB!"
+            ),
         }
         return already_msgs.get(lang, already_msgs["am"])
 
     record["last_checkin"] = today
-    record["points"] += DAILY_BONUS_BIRR
+    record["points"] = int(record.get("points", 0)) + DAILY_BONUS_BIRR
     save_community_data(data)
     new_balance = calc_birr(record["referrals"], record.get("points", 0))
 
@@ -562,6 +555,21 @@ def perform_checkin(user):
             f"🎁 Badhaasni guyyaa har'aa +{DAILY_BONUS_BIRR} ETB milkaa'inaan siif dabalameera.\n"
             f"💵 Baalaansii Haaraa: {new_balance:,} ETB"
         ),
+        "ar": (
+            f"🎉 تهانينا {name}!\n"
+            f"🎁 تمت إضافة المكافأة اليومية (+{DAILY_BONUS_BIRR} بر) إلى حسابك.\n"
+            f"💵 رصيدك الجديد: {new_balance:,} بر"
+        ),
+        "fr": (
+            f"🎉 Félicitations {name} !\n"
+            f"🎁 Votre bonus quotidien de +{DAILY_BONUS_BIRR} ETB a été ajouté.\n"
+            f"💵 Nouveau solde : {new_balance:,} ETB"
+        ),
+        "es": (
+            f"🎉 ¡Felicidades {name}!\n"
+            f"🎁 Se ha añadido el bono diario de +{DAILY_BONUS_BIRR} ETB.\n"
+            f"💵 Nuevo saldo: {new_balance:,} ETB"
+        ),
     }
     return success_msgs.get(lang, success_msgs["am"])
 
@@ -569,9 +577,12 @@ def build_leaderboard_text(lang="am"):
     data = load_community_data()
     users = list(data.get("users", {}).values())
     empty_msgs = {
-        "am": "🏆 እስካሁን የተመዘገበ ሽልማት የለም። ሰዎችን በመጋበዝ ወይም ዕለታዊ ቦነስ በመውሰድ መጀመሪያ ሁን!",
-        "en": "🏆 No rewards recorded yet. Be the first to invite friends or claim your daily bonus!",
+        "am": "🏆 እስካሁን የተመዘገበ ግብዣ የለም። ሰዎችን በመጋበዝ ወይም ዕለታዊ ቦነስ በመውሰድ መጀመሪያ ሁን!",
+        "en": "🏆 No invites recorded yet. Be the first to invite friends or claim your daily bonus!",
         "om": "🏆 Hanga ammaatti badhaasni galmaa'e hin jiru. Hiriyoota affeeruun jalqabaa ta'i!",
+        "ar": "🏆 لا توجد دعوات مسجلة بعد. كن أول من يدعو الأصدقاء!",
+        "fr": "🏆 Aucune invitation enregistrée pour le moment. Soyez le premier !",
+        "es": "🏆 Aún no hay invitaciones registradas. ¡Sé el primero!",
     }
     if not users:
         return empty_msgs.get(lang, empty_msgs["am"])
@@ -581,16 +592,20 @@ def build_leaderboard_text(lang="am"):
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
 
     headers = {
-        "am": (f"🏆 {BRAND_NAME_AM} — ከፍተኛ ተሸላሚዎች\n", "ግብዣ", "ብር", f"\n🔥 ጓደኞችህን በመጋበዝ (በ{TARGET_INVITES} ሰው {TARGET_REWARD_BIRR:,} ብር) ዝርዝሩ ውስጥ ግባ!"),
-        "en": (f"🏆 {BRAND_NAME_EN} — Top Earners\n", "invites", "ETB", f"\n🔥 Invite friends ({TARGET_REWARD_BIRR:,} ETB per {TARGET_INVITES} invites) to climb the leaderboard!"),
-        "om": (f"🏆 {BRAND_NAME_EN} — Badhaafamtoota Olaanoo\n", "affeerraa", "ETB", f"\n🔥 Hiriyoota affeeruun (namoota {TARGET_INVITES} tti {TARGET_REWARD_BIRR:,} ETB) tarree kana keessa galaa!"),
+        "am": (f"🏆 {BRAND_NAME_AM} — ከፍተኛ ተሳታፊዎች\n", "ግብዣ", "ብር", f"\n🔥 ጓደኞችህን በመጋበዝ ({TARGET_INVITES} ሰው = {TARGET_REWARD_BIRR:,} ብር) ዝርዝሩ ውስጥ ግባ!"),
+        "en": (f"🏆 {BRAND_NAME_EN} — Top Earners\n", "invites", "ETB", f"\n🔥 Invite friends ({TARGET_INVITES} invites = {TARGET_REWARD_BIRR:,} ETB) to climb the leaderboard!"),
+        "om": (f"🏆 {BRAND_NAME_EN} — Badhaafamtoota Olaanoo\n", "affeerraa", "ETB", f"\n🔥 Hiriyoota affeeruun (namoota {TARGET_INVITES} = {TARGET_REWARD_BIRR:,} ETB) tarree kana keessa galaa!"),
+        "ar": (f"🏆 {BRAND_NAME_EN} — قائمة المتصدرين\n", "دعوات", "بر", f"\n🔥 ادعُ أصدقاءك ({TARGET_INVITES} دعوة = {TARGET_REWARD_BIRR:,} بر) لتتصدر القائمة!"),
+        "fr": (f"🏆 {BRAND_NAME_EN} — Meilleurs Gagnants\n", "invités", "ETB", f"\n🔥 Invitez des amis ({TARGET_INVITES} invités = {TARGET_REWARD_BIRR:,} ETB) !"),
+        "es": (f"🏆 {BRAND_NAME_EN} — Mejores Ganadores\n", "invitados", "ETB", f"\n🔥 ¡Invita amigos ({TARGET_INVITES} invitados = {TARGET_REWARD_BIRR:,} ETB)!"),
     }
     title, ref_word, curr, footer = headers.get(lang, headers["am"])
     lines = [title]
     for idx, u in enumerate(top_users):
-        user_birr = calc_birr(u.get("referrals", 0), u.get("points", 0))
+        refs = int(u.get("referrals", 0))
+        user_birr = calc_birr(refs, u.get("points", 0))
         lines.append(
-            f"{medals[idx]} {u['name']} — 💵 {user_birr:,} {curr} (👥 {u.get('referrals', 0)} {ref_word})"
+            f"{medals[idx]} {u['name']} — 💵 {user_birr:,} {curr} (👥 {refs}/{TARGET_INVITES} {ref_word})"
         )
     lines.append(footer)
     return "\n".join(lines)
@@ -661,16 +676,16 @@ async def ask_gemini(question, saved_lang_name=None, lang_source="auto"):
         )
 
     instruction = f"""
-You are an official AI Manager for the {BRAND_NAME_EN} ({BRAND_NAME_AM}), a charity, support, and rewards program in Ethiopia.
+You are an official AI Manager for the {BRAND_NAME_EN} ({BRAND_NAME_AM}), a support and rewards community program in Ethiopia.
 - If anyone asks who you are, state that you are the official assistant for the {BRAND_NAME_EN}.
-- Explain clearly: {BRAND_NAME_EN} supports community members by giving direct financial support of {TARGET_REWARD_BIRR:,} ETB for every {TARGET_INVITES} friends invited ({BIRR_PER_INVITE} ETB per invite), plus a daily bonus of {DAILY_BONUS_BIRR} ETB.
-- Payouts are sent via Ethiopian banks (CBE, Awash, Dashen) or Telebirr once members reach {TARGET_INVITES} invites.
+- Explain clearly: the referral goal is {TARGET_INVITES} invited friends for {TARGET_REWARD_BIRR:,} ETB ({BIRR_PER_INVITE} ETB per invite), plus a daily bonus of {DAILY_BONUS_BIRR} ETB.
+- Members should contact {CONTACT_USERNAME} for payout questions once they reach {TARGET_INVITES} verified invites.
 - Official Group: {GROUP_LINK}
 - Official Channel: {CHANNEL_LINK}
 - Help users with inviting friends, claiming daily bonuses, Tello guidance, registration, and general motivation.
 {lang_rule}
 - Use a warm, trustworthy, professional, and inspiring tone.
-- Keep answers clear and reasonably concise. Never ask for passwords or verification codes. For further support, direct them to {CONTACT_USERNAME}.
+- Keep answers clear and reasonably concise. Never ask for passwords or verification codes. Never invent fake winner names or fake payouts. For further support, direct them to {CONTACT_USERNAME}.
 """
     try:
         result = await gemini_request(lambda: GEMINI_CLIENT.aio.models.generate_content(
@@ -692,13 +707,12 @@ def get_work_answer(user_text):
         return None
 
     text = user_text.lower().strip()
-    if any(w in text for w in ("ገቢ", "ገንዘብ", "ብር", "ክፍያ", "ሽልማት", "እርዳታ", "10000", "10,000")):
+    if any(w in text for w in ("ገቢ", "ገንዘብ", "ብር", "ክፍያ", "ሽልማት", "እርዳታ", "10000", "10,000", "100", "መቶ")):
         return (
             f"🏛 ስለ {BRAND_NAME_AM} እርዳታ እና ሽልማት፦\n\n"
-            f"👥 {TARGET_INVITES} ሰዎችን ወደ ግሩፓችን በመጋበዝ **{TARGET_REWARD_BIRR:,} ብር** (በ1 ሰው {BIRR_PER_INVITE} ብር) ቀጥተኛ የገንዘብ ድጋፍ ያገኛሉ!\n"
+            f"👥 ግቡ {TARGET_INVITES} ሰዎችን ወደ ግሩፓችን መጋበዝ ነው ({TARGET_REWARD_BIRR:,} ብር — በ1 ሰው {BIRR_PER_INVITE} ብር)።\n"
             f"🎁 በተጨማሪም በየቀኑ {DAILY_BONUS_BIRR} ብር ዕለታዊ ቦነስ አለ።\n"
-            f"🏦 ክፍያዎች {TARGET_INVITES} ሰው ሲሞላ በንግድ ባንክ (CBE)፣ በአዋሽ፣ በዳሸን ወይም በቴሌብር ወዲያውኑ ይላካሉ።\n"
-            f"💬 ለተጨማሪ መረጃ {CONTACT_USERNAME} ያግኙ።"
+            f"💬 {TARGET_INVITES} ሰው ሲሞላ ወይም ተጨማሪ መረጃ ሲያስፈልግ {CONTACT_USERNAME} ያግኙ።"
         )
     if any(w in text for w in ("አውርድ", "መመዝገብ", "ምዝገባ", "ሊንክ")):
         return (
@@ -712,10 +726,10 @@ def get_work_answer(user_text):
         return f"💬 የ{BRAND_NAME_AM} ማኔጅመንትን ለማግኘት፦ {CONTACT_USERNAME}"
     if any(w in text for w in ("እንዴት", "ጀምር", "መጀመር", "መስራት")):
         return (
-            f"🚀 {TARGET_REWARD_BIRR:,} ብር ለማግኘት አጀማመር፦\n"
+            f"🚀 {TARGET_REWARD_BIRR:,} ብር ግብ ላይ ለመድረስ አጀማመር፦\n"
             "1️⃣ ከታች «የእኔ መጋበዣ ሊንክ» የሚለውን ቁልፍ ተጫን (ወይም /invite በል)።\n"
             "2️⃣ ሊንክህን ኮፒ አድርገህ ለጓደኞችህ ላክ።\n"
-            f"3️⃣ {TARGET_INVITES} ሰው ሲሞላህ {CONTACT_USERNAME} አግኝተህ ክፍያህን ውሰድ!"
+            f"3️⃣ {TARGET_INVITES} ሰው ሲሞላህ {CONTACT_USERNAME} አግኝ!"
         )
     return None
 
@@ -906,7 +920,7 @@ async def create_daily_ad():
         return None
     instruction = f"""
 Create one fresh, engaging Amharic {BRAND_NAME_AM} Telegram advertisement about
-direct financial support, inviting {TARGET_INVITES} friends for {TARGET_REWARD_BIRR:,} ETB reward,
+direct community support, inviting {TARGET_INVITES} friends for the {TARGET_REWARD_BIRR:,} ETB goal,
 and community participation. Include {GROUP_LINK}, {CHANNEL_LINK}, and {CONTACT_USERNAME}. Return only the advertisement.
 """
     try:
@@ -953,30 +967,34 @@ async def post_init(application):
         daily_ad_job, time=time(hour=4, minute=10, tzinfo=ETHIOPIA_TZ),
         name="daily_ad"
     )
-    # በየ30 ደቂቃው አውቶማቲክ የክፍያ ማስታወቂያ ይልካል
     application.job_queue.run_repeating(
-        fake_payout_job,
-        interval=FAKE_PAYOUT_INTERVAL_MINUTES * 60,
-        first=60,
-        name="fake_payout_announcements"
+        real_progress_job,
+        interval=PROGRESS_INTERVAL_HOURS * 3600,
+        first=300,
+        name="real_progress_updates"
     )
-    print(f"Scheduled daily ad and fake payout announcements (every {FAKE_PAYOUT_INTERVAL_MINUTES} min).")
+    print(f"Scheduled daily ad and real progress updates (every {PROGRESS_INTERVAL_HOURS} hours).")
 
 # ========================= OWNER DRAFT WORKFLOW =========================
 def is_announcement_trigger(text):
     lowered = text.lower()
     return any(w in lowered for w in (
         "ለgroup", "ለግሩፕ", "ለግሩፑ", "ለአባላት", "ለሜምበሮች",
-        "መልእክት አዘጋጅ", "መልዕክት አዘጋጅ", "ማስታወቂያ አዘጋጅ",
+        "መልእክት አዘጋጅ", "መልዕክት አዘጋጅ", "ማስታወቂያ አዘጋጅ", "ማስታወቂያ",
         "መልእክት አስተላልፍ", "መልዕክት አስተላልፍ", "መልእክት አስተላለፍ", "መልዕክት አስተላለፍ",
-        "አስተላልፍ", "አስተላለፍ", "መልእክት ላክ", "መልዕክት ላክ",
-        "prepare group", "group message", "create announcement", "announcement"
+        "አስተላልፍ", "አስተላለፍ", "መልእክት ላክ", "መልዕክት ላክ", "ላክላቸው",
+        "ፖስት አድርግ", "ፖስት", "ጻፍልኝ", "ንገራቸው", "ለጥፍ", "አዘጋጅልኝ",
+        "prepare group", "group message", "create announcement", "announcement", "post"
     ))
+
+def is_voice_request(text):
+    lowered = text.lower()
+    return any(w in lowered for w in ("በድምፅ", "በድምጽ", "በቮይስ", "ድምፅ", "voice"))
 
 def is_pin_trigger(text):
     lowered = text.lower().strip()
     return any(w in lowered for w in (
-        "ፒን አድርግ", "ፒን አድርገው", "ፒን ላይ", "ፒን ስቀል", "pin it", "pin message", "pin"
+        "ፒን", "ስቀለው", "ላይ ስቀል", "pin it", "pin message", "pin"
     ))
 
 async def pin_last_group_message(update, context):
@@ -1016,7 +1034,6 @@ async def show_text_draft(update, context, draft):
     context.user_data["draft_type"] = "text"
     context.user_data["draft_state"] = "preview"
     context.user_data.pop("draft_voice", None)
-    # ያለ ምንም ትርፍ ጽሑፍ ቀጥታ መልዕክቱን ብቻ ከቁልፎቹ ጋር ያሳያል
     await update.message.reply_text(
         draft,
         reply_markup=draft_keyboard(),
@@ -1058,18 +1075,30 @@ async def owner_text_message(update, context):
         previous = context.user_data.get("draft_text") if state == "waiting_edit" else None
         previous_type = context.user_data.get("draft_type")
         draft = await create_group_draft(text, previous)
-        if state == "waiting_edit" and previous_type == "voice":
+        if (state == "waiting_edit" and previous_type == "voice") or is_voice_request(text):
             await show_voice_draft(update, context, draft)
         else:
             await show_text_draft(update, context, draft)
         return
+
+    # መጀመሪያ «መልእክት/ማስታወቂያ» የሚል ካለው ፈትሽ (ፒን የሚል ቢኖረውም)
+    if is_announcement_trigger(text):
+        if len(text.split()) >= 4:
+            draft = await create_group_draft(text)
+            if is_voice_request(text):
+                await show_voice_draft(update, context, draft)
+            else:
+                await show_text_draft(update, context, draft)
+        else:
+            context.user_data["draft_state"] = "waiting_idea"
+            await update.message.reply_text("እሺ፣ ምንድን ነው መልዕክቱ? በጽሑፍ ወይም በድምፅ ላክልኝ።")
+        return
+
+    # ፒን ብቻውን ከተባለ
     if is_pin_trigger(text):
         await pin_last_group_message(update, context)
         return
-    if is_announcement_trigger(text):
-        context.user_data["draft_state"] = "waiting_idea"
-        await update.message.reply_text("እሺ፣ ምንድን ነው መልዕክቱ? በጽሑፍ ወይም በድምፅ ላክልኝ።")
-        return
+
     await answer_work_questions(update, context)
 
 async def owner_voice_announcement(update, context, transcript):
@@ -1181,7 +1210,7 @@ def build_welcome_voice_text(name, gender, lang="am"):
     if lang != "am":
         return (
             f"Hello {name}! Welcome to the {BRAND_NAME_EN}. "
-            f"Invite {TARGET_INVITES} friends to receive {TARGET_REWARD_BIRR} birr in direct support. "
+            f"Invite {TARGET_INVITES} friends to qualify for {TARGET_REWARD_BIRR} birr in direct support. "
             "Please join our official channel now and tap the I've Joined button."
         )
     if gender == "male":
@@ -1221,7 +1250,7 @@ def build_welcome_text(name, gender, lang="am"):
         return (
             f"👋 Hello {name}! Welcome to {BRAND_NAME_EN}!\n"
             f"🏛 {BRAND_NAME_EN.upper()} | ETHIOPIA\n\n"
-            f"🎁 Invite {TARGET_INVITES} friends to our group and receive **{TARGET_REWARD_BIRR:,} ETB** in direct financial support!\n\n"
+            f"🎁 Invite {TARGET_INVITES} friends to our group to qualify for {TARGET_REWARD_BIRR:,} ETB in direct financial support!\n\n"
             "1️⃣ Tap JOIN OFFICIAL CHANNEL.\n"
             "2️⃣ Join the Channel.\n"
             "3️⃣ Tap ✅ I've Joined."
@@ -1230,7 +1259,7 @@ def build_welcome_text(name, gender, lang="am"):
         return (
             f"👋 ሰላም {name}! እንኳን ወደ {BRAND_NAME_AM} በደህና መጣህ!\n"
             f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ\n\n"
-            f"🎁 {TARGET_INVITES} ጓደኞችህን ወደ ግሩፓችን በመጋበዝ የ**{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ሁን!\n\n"
+            f"🎁 {TARGET_INVITES} ጓደኞችህን ወደ ግሩፓችን በመጋበዝ የ{TARGET_REWARD_BIRR:,} ብር ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ሁን!\n\n"
             "1️⃣ JOIN OFFICIAL CHANNEL ተጫን።\n"
             "2️⃣ Channel ተቀላቀል።\n"
             "3️⃣ ✅ I've Joined ተጫን።"
@@ -1239,7 +1268,7 @@ def build_welcome_text(name, gender, lang="am"):
         return (
             f"👋 ሰላም {name}! እንኳን ወደ {BRAND_NAME_AM} በደህና መጣሽ!\n"
             f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ\n\n"
-            f"🎁 {TARGET_INVITES} ጓደኞችሽን ወደ ግሩፓችን በመጋበዝ የ**{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ሁኚ!\n\n"
+            f"🎁 {TARGET_INVITES} ጓደኞችሽን ወደ ግሩፓችን በመጋበዝ የ{TARGET_REWARD_BIRR:,} ብር ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ሁኚ!\n\n"
             "1️⃣ JOIN OFFICIAL CHANNEL ተጫኚ።\n"
             "2️⃣ Channel ተቀላቀዪ።\n"
             "3️⃣ ✅ I've Joined ተጫኚ።"
@@ -1247,7 +1276,7 @@ def build_welcome_text(name, gender, lang="am"):
     return (
         f"👋 ሰላም {name}! እንኳን ወደ {BRAND_NAME_AM} በደህና መጡ!\n"
         f"🏛 {BRAND_NAME_AM} | ኢትዮጵያ\n\n"
-        f"🎁 {TARGET_INVITES} ጓደኞችዎን ወደ ግሩፓችን በመጋበዝ የ**{TARGET_REWARD_BIRR:,} ብር** ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ይሁኑ!\n\n"
+        f"🎁 {TARGET_INVITES} ጓደኞችዎን ወደ ግሩፓችን በመጋበዝ የ{TARGET_REWARD_BIRR:,} ብር ቀጥተኛ የገንዘብ ድጋፍ ተጠቃሚ ይሁኑ!\n\n"
         "1️⃣ JOIN OFFICIAL CHANNEL ይጫኑ።\n"
         "2️⃣ Channel ይቀላቀሉ።\n"
         "3️⃣ ✅ I've Joined ይጫኑ።"
@@ -1296,10 +1325,9 @@ async def welcome(update, context):
         except Exception as exc:
             print("Welcome voice send error:", exc)
 
-        # Welcome ጽሑፍ እና ቁልፎች (ቪዲዮው ለጊዜው ጠፍቷል)
         try:
             await update.message.reply_text(
-                text, reply_markup=keyboard, parse_mode="Markdown", disable_web_page_preview=True
+                text, reply_markup=keyboard, disable_web_page_preview=True
             )
         except Exception as exc:
             print("Welcome message error:", exc)
@@ -1335,9 +1363,9 @@ async def verify_member(update, context):
         await query.edit_message_reply_markup(reply_markup=None)
         await query.message.reply_text(
             f"🎉 እንኳን ደስ አለህ! አባልነትህ ተረጋግጧል።\n"
-            f"🎁 የግል መጋበዣ ሊንክህን ለመውሰድና {TARGET_REWARD_BIRR:,} ብር ለማግኘት @{BOT_USERNAME} ን ንካና /invite በል።"
+            f"🎁 የግል መጋበዣ ሊንክህን ለመውሰድና የ{TARGET_INVITES} ሰው ({TARGET_REWARD_BIRR:,} ብር) ግብ ለመጀመር @{BOT_USERNAME} ን ንካና /invite በል።"
             if lang == "am"
-            else f"🎉 Verified! Message @{BOT_USERNAME} with /invite to get your link and earn {TARGET_REWARD_BIRR:,} ETB."
+            else f"🎉 Verified! Message @{BOT_USERNAME} with /invite to get your link and work toward {TARGET_INVITES} invites ({TARGET_REWARD_BIRR:,} ETB)."
         )
     except Exception as exc:
         print("Membership verification error:", exc)
@@ -1361,12 +1389,15 @@ async def handle_voice(update, context):
             if state in ("waiting_idea", "waiting_edit", "waiting_voice_text"):
                 await owner_voice_announcement(update, context, transcript)
                 return
+            if is_announcement_trigger(transcript):
+                if len(transcript.split()) >= 4:
+                    await owner_voice_announcement(update, context, transcript)
+                else:
+                    context.user_data["draft_state"] = "waiting_idea"
+                    await update.message.reply_text("እሺ፣ ምንድን ነው መልዕክቱ? በጽሑፍ ወይም በድምፅ ላክልኝ።")
+                return
             if is_pin_trigger(transcript):
                 await pin_last_group_message(update, context)
-                return
-            if is_announcement_trigger(transcript):
-                context.user_data["draft_state"] = "waiting_idea"
-                await update.message.reply_text("እሺ፣ ምንድን ነው መልዕክቱ? በጽሑፍ ወይም በድምፅ ላክልኝ።")
                 return
 
         saved_code, saved_lang_name, lang_source = get_user_lang_info(update.effective_user.id)
@@ -1395,27 +1426,50 @@ async def start(update, context):
             referrer_id = context.args[0][4:]
             if referrer_id.isdigit() and referrer_id != str(user.id) and referrer_id in data["users"]:
                 record["referred_by"] = referrer_id
-                data["users"][referrer_id]["referrals"] += 1
-                ref_refs = data["users"][referrer_id]["referrals"]
+                data["users"][referrer_id]["referrals"] = int(data["users"][referrer_id].get("referrals", 0)) + 1
+                ref_refs = int(data["users"][referrer_id]["referrals"])
                 ref_rem = max(0, TARGET_INVITES - ref_refs)
-                ref_birr = calc_birr(ref_refs, data["users"][referrer_id].get("points", 0))
+                ref_name = data["users"][referrer_id]["name"]
+
+                ref_status = (
+                    f"✅ የ{TARGET_INVITES} ሰው ግብህን ሞልተሃል!"
+                    if ref_rem == 0
+                    else f"የቀረህ፦ {ref_rem} ሰው"
+                )
                 ref_msg = (
-                    f"🎉 እንኳን ደስ አለህ! {record['name']} በአንተ መጋበዣ ሊንክ ተቀላቅሏል!\n"
-                    f"💵 +{BIRR_PER_INVITE} ብር አግኝተሃል።\n"
-                    f"👥 ጠቅላላ ያስገባኸው፦ {ref_refs} / {TARGET_INVITES} ሰው (የቀረህ፦ {ref_rem} ሰው)\n"
-                    f"💰 ጠቅላላ ቀሪ ሂሳብህ፦ {ref_birr:,} ብር"
+                    f"🎉 አዲስ አባል ({record['name']}) በአንተ መጋበዣ ሊንክ ተቀላቅሏል!\n"
+                    f"👥 ጠቅላላ ያስገባኸው፦ {ref_refs} / {TARGET_INVITES} ሰው ({ref_status})"
                 )
                 try:
                     await context.bot.send_message(chat_id=int(referrer_id), text=ref_msg)
                 except Exception:
                     pass
+
+                group_status = (
+                    f"✅ ግቡ ({TARGET_INVITES} ሰው) ተሞልቷል!"
+                    if ref_rem == 0
+                    else f"ግቡ ላይ ለመድረስ {ref_rem} ሰው ይቀራል።"
+                )
+                group_msg = (
+                    f"📊 አዲስ ግብዣ ተመዝግቧል!\n"
+                    f"👤 {ref_name} — {ref_refs} / {TARGET_INVITES} ሰው ጋብዘዋል።\n"
+                    f"⏳ {group_status}"
+                )
+                try:
+                    if GROUP_ID:
+                        await context.bot.send_message(
+                            chat_id=GROUP_ID,
+                            text=group_msg,
+                            disable_web_page_preview=True,
+                        )
+                except Exception as exc:
+                    print("Group progress message error:", exc)
         save_community_data(data)
 
     is_owner = bool(user and user.id == OWNER_ID)
     await update.message.reply_text(
         build_start_menu_text(lang=lang_code, is_owner=is_owner),
         reply_markup=work_keyboard(lang=lang_code),
-        parse_mode="Markdown",
     )
 
 async def error_handler(update, context):
@@ -1423,7 +1477,14 @@ async def error_handler(update, context):
 
 def main():
     if not TOKEN:
-        raise RuntimeError("BOT_TOKEN is missing")
+        raise RuntimeError("BOT_TOKEN is missing from environment variables")
+    if not GEMINI_API_KEY:
+        print("WARNING: GEMINI_API_KEY is missing; Gemini features are disabled.")
+    if not OWNER_ID:
+        raise RuntimeError("OWNER_ID is missing from environment variables")
+    if not GROUP_ID:
+        raise RuntimeError("GROUP_ID is missing from environment variables")
+
     app = (
         Application.builder()
         .token(TOKEN)
